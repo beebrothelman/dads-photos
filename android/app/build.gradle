@@ -1,4 +1,4 @@
-// Dad's Photos: works with the photos on the phone. It goes online only to update itself (Update.java).
+// Dad's Photos: works with the photos on the phone and, if he connects it, his own OneDrive (Cloud.java). It updates itself (Update.java).
 plugins { id "com.android.application" }
 
 def ver = file("../../VERSION").text.trim()
@@ -15,6 +15,8 @@ android {
         targetSdk 34
         versionCode parts[0] * 10000 + parts[1] * 100 + parts[2] + (project.findProperty("bump") ?: "0").toInteger()   // bump: only for the update test
         buildConfigField "String", "HOME", "\"https://github.com/beebrothelman/dads-photos/releases/latest/download/\""
+        buildConfigField "String", "GRAPH", "\"https://graph.microsoft.com/v1.0/\""
+        buildConfigField "String", "LOGIN", "\"https://login.microsoftonline.com/consumers/oauth2/v2.0/\""
         versionName ver
         ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
     }
@@ -27,6 +29,8 @@ android {
         debug {                          // the test build looks for updates on the build machine
             if (keyFile) signingConfig signingConfigs.app
             buildConfigField "String", "HOME", "\"http://10.0.2.2:8099/\""
+            buildConfigField "String", "GRAPH", "\"http://10.0.2.2:8098/v1.0/\""          // and uses a pretend OneDrive there
+            buildConfigField "String", "LOGIN", "\"http://10.0.2.2:8098/login/\""
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

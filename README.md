@@ -3,8 +3,9 @@
 An Android app for the photos on one phone: clean up a day's photos or the whole library, tags, people, a timeline, stories,
 remixes that make themselves, videos, and taking someone out of the background.
 
-**Your photos never leave the phone.** This repository holds only the app's code. The app goes online for one thing: to look here
-for a newer version of itself.
+**Your photos stay yours.** This repository holds only the app's code. The app goes online for two things: to look here for a newer
+version of itself, and, if you connect it, to show and tidy the photos in your own OneDrive. Those go straight between Microsoft and
+your phone. Clearing one moves it to OneDrive's recycle bin, where it stays for 30 days.
 
 ## Install it once
 On the phone, open the [latest release](../../releases/latest), download `dads-photos.apk` and open it. The app then keeps itself up

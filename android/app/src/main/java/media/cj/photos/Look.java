@@ -26,16 +26,17 @@ import java.util.concurrent.Executors;
 
 /** Looks at photos on the phone itself: faces, eyes, smiles, sharpness and how alike two shots are. Remembers the answers. */
 class Look extends SQLiteOpenHelper {
-    interface Seen { void one(long id, JSONObject what, int done, int total); }
+    interface Seen { void one(long id, JSONObject what, int done, int total); void away(); }
 
     private final Pics pics;
+    private final Cloud cloud;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService worker2 = Executors.newSingleThreadExecutor();
     private volatile int run = 0;
     private FaceDetector faces;
     private com.google.mlkit.vision.label.ImageLabeler topics;
 
-    Look(Context c, Pics p) { super(c, "look.db", null, 3); pics = p; }
+    Look(Context c, Pics p, Cloud o) { super(c, "look.db", null, 3); pics = p; cloud = o; }
 
     @Override public void onCreate(SQLiteDatabase d) { d.execSQL("create table look(id integer primary key, v text, d text)"); onUpgrade(d, 1, 3); }
     @Override public void onUpgrade(SQLiteDatabase d, int a, int b) { d.execSQL("create table if not exists taken(id integer primary key, t integer)"); if (a < 3) d.execSQL("delete from look"); }   // 3: photos also get topics, so look again
@@ -99,7 +100,12 @@ class Look extends SQLiteOpenHelper {
             for (int i = 0; i < ids.length && me == run; i++) {
                 JSONObject v = known(ids[i]);
                 if (v != null) { seen.one(ids[i], v, i + 1, ids.length); continue; }
-                try { v = look(ids[i]); } catch (Throwable e) { v = new JSONObject(); try { v.put("bad", true); v.put("f", new JSONArray()); } catch (JSONException ignored) { } }
+                if (ids[i] < 0) {           // OneDrive: only on Wi-Fi, fetching a few ahead
+                    if (!cloud.freeNetwork()) { seen.away(); return; }
+                    int k = i == 0 ? 1 : i + 8;
+                    do if (k < ids.length && ids[k] < 0) cloud.soon(ids[k]); while (i == 0 && ++k <= 8);
+                }
+                try { v = look(ids[i]); } catch (Cloud.Away e) { android.util.Log.i("DadsPhotos", "onedrive picture: " + e.getMessage()); if (me == run) seen.away(); return; } catch (Throwable e) { v = new JSONObject(); try { v.put("bad", true); v.put("f", new JSONArray()); } catch (JSONException ignored) { } }
                 ContentValues row = new ContentValues();
                 row.put("id", ids[i]);
                 row.put("v", v.toString());
@@ -116,7 +122,7 @@ class Look extends SQLiteOpenHelper {
                     .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                     .setMinFaceSize(0.03f).build());
         }
-        Bitmap b = pics.load(id, 1600);
+        Bitmap b = pics.load(id, Pics.side(id));
         int W = b.getWidth(), H = b.getHeight();
         JSONObject o = new JSONObject();
         o.put("t", pics.taken(id));

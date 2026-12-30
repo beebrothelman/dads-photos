@@ -1,5 +1,5 @@
 """Drives the installed app on a virtual phone through its own pages and saves a picture of each step.  phone.py <shots dir>"""
-import base64, json, os, subprocess, sys, time, urllib.request
+import base64, json, os, subprocess, sys, time, urllib.error, urllib.request
 import websocket
 out = sys.argv[1]; os.makedirs(out, exist_ok=True); P = 'media.cj.photos'; log = []; fails = []
 def sh(c, **k): return subprocess.run('adb ' + c, shell=True, capture_output=True, timeout=120, **k).stdout
@@ -86,7 +86,34 @@ try:
     ev("U.film=null;go('home');draw()"); shot('home-tags'); ev("setTag([ALL[0].id,ALL[1].id],newTag('Oaxaca trip'),true)"); check('own tags stick', ev("ALL.filter(p=>tagsOf(p).includes('Oaxaca trip')).length") == 2 and ev("JSON.parse(Phone.mineRead()).tags.includes('Oaxaca trip')"))
     ev("M.big={};U.keep={};save();go('big');draw()"); shot('big'); bg = ev("bigPage().out.map(p=>p.name)"); check('the big clean-up finds the extra shots', 'a1.jpg' in bg and not {'b1.jpg', 'c1.jpg', 'c2.jpg'} & set(bg), bg); nb = ev('RAW.length'); tap('[data-a=bdone]'); api < 31 and allow()
     check('it clears only that page', until(f'RAW.length==={nb - len(bg)}', 90), ev('RAW.length')); shot('big-done'); tap('[data-a=undo]'); api < 31 and allow(); check('and puts it back', until(f'RAW.length==={nb}', 120)); check('every photo was looked at', until('combed()===RAW.length', 120))
+    # OneDrive, with onedrive.py standing in for Microsoft. The test plays the browser: it opens the sign-in page and follows it back.
+    OD = 'http://127.0.0.1:8098'; get = lambda p: json.load(urllib.request.urlopen(OD + p, timeout=20)); went = lambda i: i in get('/test')['bin']
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a): return None
+    def signin():
+        sh('logcat -c'); ev('Phone.cloudIn()'); time.sleep(4); u = [l.split('signin ', 1)[1].strip() for l in sh('logcat -d -s DadsPhotos').decode(errors='ignore').splitlines() if 'signin http' in l][-1]
+        try: urllib.request.build_opener(Stay).open(u.replace('http://10.0.2.2:8098', OD), timeout=20)
+        except urllib.error.HTTPError as e: back = e.headers['Location']
+        sh(f"shell \"am start -W -a android.intent.action.VIEW -d '{back}'\""); time.sleep(3); connect(); return back
+    sh('shell svc data disable'); sh('shell svc wifi enable'); time.sleep(6)
+    ev("M.big={};U.keep={};U.bsel={};save();go('home');draw()"); n0 = ev('RAW.length'); check('offers OneDrive', ev("!!document.querySelector('[data-a=odin]')")); shot('od-offer')
+    sh("shell \"am start -W -a android.intent.action.VIEW -d 'media.cj.photos://signin?code=stolen&state=made-up'\""); time.sleep(3); connect(); check('ignores a sign-in nobody asked for', not ev('cloud().on'))
+    signin(); check('signs in to OneDrive', until('cloud().on', 30)); check('finds its photos', until(f'RAW.length==={n0 + 5}', 60), [n0, ev('RAW.length'), ev('JSON.stringify(RAW.filter(inOD).map(p=>[p.name,p.path,yearOf(p)]))')])
+    check('folders and dates are right', ev("(p=>p&&p.path==='OneDrive/Pictures/Mexico 2004/'&&yearOf(p)===2004&&new Date(p.t).getHours()===10)(RAW.find(p=>p.name==='m2.jpg'))")); check('a photo in both places shows once', ev("RAW.filter(p=>p.name==='c1.jpg').length===1&&!!RAW.find(p=>p.name==='c1.jpg').two"))
+    check('looks at OneDrive photos too', until('combed()===RAW.length&&!U.scan', 240), ev('JSON.stringify(RAW.filter(inOD).map(p=>[p.name,A[p.id]&&[A[p.id].s,A[p.id].bad,facesOf(p).length]]))')); check('none came out bad', ev('RAW.filter(inOD).every(p=>!A[p.id].bad)')); ev("go('home');draw()"); shot('od-home')
+    check('its pictures show', ev("(async()=>{const l=RAW.filter(inOD);for(const p of l)for(const w of ['t','p','s','full'])await pic('/'+w+'/'+p.id);return l.length})()") == 5)
+    ev("go('big');U.big='alike';draw()"); shot('od-big'); g = ev("alike().map(m=>[m.map(p=>p.name),keepOf(m).map(i=>BY.get(i).name)])"); check('finds the extra shots in OneDrive', any(x[0] == ['m1.jpg', 'm2.jpg', 'm3.jpg'] and x[1] != ['m1.jpg'] for x in g), g)
+    check('finds exact copies in OneDrive', ev("copies().extra.filter(inOD).map(p=>p.name).join()") in ('garden.jpg', 'garden (1).jpg')); check('nothing cleared yet', get('/test')['bin'] == [])
+    gone = ev("bigPage().out.map(p=>p.name)"); n1 = ev('RAW.length'); tap('[data-a=bdone]'); api < 31 and allow(); check('clears into its recycle bin', until(f'RAW.length==={n1 - len(gone)}', 90) and went('P!11') and not went('P!12'), [gone, get('/test')['bin']]); shot('od-cleared')
+    tap('[data-a=undo]'); api < 31 and allow(); check('and puts them back', until(f'RAW.length==={n1}', 90) and get('/test')['bin'] == [], get('/test')['bin'])
+    ev("void clear([RAW.find(p=>p.name==='c1.jpg').id]).then(()=>draw(true))"); api < 31 and allow(); check('clears the copy in both places', until("!RAW.some(p=>p.name==='c1.jpg')", 60) and went('P!14')); ev("go('organize');U.tab='gone';draw()"); shot('od-gone')
+    ev("void trash(Object.keys(M.gone).filter(i=>M.gone[i].name==='c1.jpg').map(Number),false).then(()=>draw(true))"); api < 31 and allow(); check('and back in both', until("RAW.some(p=>p.name==='c1.jpg'&&p.two)", 90) and not went('P!14'))
+    get('/test/set?expire=1'); r0 = get('/test')['refreshed']; ev('Phone.cloudSync()'); time.sleep(6); check('signs in again quietly', get('/test')['refreshed'] > r0 and ev('cloud().on'))
+    get('/test/set?down=1'); m2 = "RAW.find(p=>p.name==='m2.jpg')"; ev(f"void clear([{m2}.id])"); time.sleep(15); check('no connection: nothing is lost', ev(f"!!{m2}")); get('/test/set?down=0'); check('nothing was cleared by mistake', get('/test')['bin'] == [], get('/test')['bin'])
+    l = get('/test')['log']; check('the sign-in goes only to Microsoft', 'LEAK' not in l and not [x for x in l if x.startswith('UNKNOWN')]); check('never deletes for good', not [x for x in l if 'permanent' in x.lower()])
     sh(f'shell am force-stop {P}'); sh(f'shell am start -W -n {P}/.MainActivity'); connect(); time.sleep(2); check('remembers after a restart', ev("M.names.includes('Anna')&&Object.keys(M.story).length>=1&&Object.keys(A).length>=11")); shot('restart')
+    get('/test/set?revoked=1'); get('/test/set?expire=1'); ev('Phone.cloudSync()'); check('asks to sign in again when OneDrive says so', until('!cloud().on&&cloud().was', 40)); ev("go('home');load();draw()"); shot('od-again'); check('keeps phone photos then', ev('RAW.length') == n0)
+    get('/test/set?revoked=0'); signin(); check('comes back the same', until(f'RAW.length==={n0 + 5}', 60)); ev("go('home');draw()"); tap('[data-a=odout]'); check('disconnects', until(f'RAW.length==={n0}&&!cloud().on', 20)); check('and changed nothing there', get('/test')['bin'] == [])
 except Exception as e:
     import traceback; say('STOPPED', traceback.format_exc()); fails.append('stopped'); shot('stopped')
 say('FAILED: ' + ', '.join(fails) if fails else 'ALL PASSED'); open(f'{out}/result.txt', 'w').write('\n'.join(log))

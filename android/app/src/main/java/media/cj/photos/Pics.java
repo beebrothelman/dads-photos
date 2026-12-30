@@ -19,13 +19,15 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 
-/** Reads photos from the phone's own library. */
+/** Reads photos from the phone's own library, and from OneDrive (Cloud) for ids below zero. */
 class Pics {
     private final Context ctx;
     private final ContentResolver cr;
     private final LruCache<Long, Bitmap> recent = new LruCache<>(2);
 
-    Pics(Context c) { ctx = c; cr = c.getContentResolver(); }
+    private final Cloud cloud;
+
+    Pics(Context c, Cloud o) { ctx = c; cr = c.getContentResolver(); cloud = o; }
 
     static Uri uri(long id) { return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id); }
 
@@ -50,7 +52,8 @@ class Pics {
     /** The photo turned the right way up, no side longer than max. */
     Bitmap load(long id, int max) throws IOException {
         if (max == 1600) { Bitmap hit = recent.get(id); if (hit != null) return hit; }
-        Bitmap b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(cr, uri(id)), (d, info, s) -> {
+        ImageDecoder.Source from = id < 0 ? ImageDecoder.createSource(java.nio.ByteBuffer.wrap(cloud.bytes(id, max <= 800 ? 800 : max <= 1600 ? 1600 : 0))) : ImageDecoder.createSource(cr, uri(id));
+        Bitmap b = ImageDecoder.decodeBitmap(from, (d, info, s) -> {
             int w = info.getSize().getWidth(), h = info.getSize().getHeight(), big = Math.max(w, h);
             if (big > max) d.setTargetSize(Math.max(1, w * max / big), Math.max(1, h * max / big));
             d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
@@ -63,6 +66,7 @@ class Pics {
     /** When the photo says it was taken, by the clock on the wall there. Android itself loses this for older photos that were
      *  copied to the phone, and shifts it for recent ones. 0 if the photo doesn't say. */
     long taken(long id) {
+        if (id < 0) return cloud.taken(id);
         try (android.os.ParcelFileDescriptor f = cr.openFileDescriptor(uri(id), "r")) {
             android.media.ExifInterface e = new android.media.ExifInterface(f.getFileDescriptor());
             String s = e.getAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL);
@@ -73,6 +77,9 @@ class Pics {
         } catch (Exception | StackOverflowError e) { return 0; }
     }
 
+    /** How big a picture the phone looks at. OneDrive's are smaller, to spare the connection. */
+    static int side(long id) { return id < 0 ? 800 : 1600; }
+
     static byte[] jpeg(Bitmap b, int q) {
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         b.compress(Bitmap.CompressFormat.JPEG, q, o);
@@ -82,6 +89,7 @@ class Pics {
     private File kept(long id) { return new File(new File(ctx.getFilesDir(), "cleared"), id + ".jpg"); }
 
     byte[] thumb(long id) throws IOException {
+        if (id < 0) { if (kept(id).exists()) return Files.readAllBytes(kept(id).toPath()); return jpeg(load(id, 420), 84); }
         try {
             return jpeg(cr.loadThumbnail(uri(id), new Size(420, 420), null), 84);
         } catch (IOException | SecurityException e) {      // a cleared photo: use the small picture we kept of it
@@ -101,7 +109,7 @@ class Pics {
 
     /** One face as a square picture, a little wider than the face itself. */
     byte[] face(long id, float x, float y, float w, float h) throws IOException {
-        Bitmap b = load(id, 1600);
+        Bitmap b = load(id, side(id));
         float cx = (x + w / 2) * b.getWidth(), cy = (y + h / 2) * b.getHeight(), side = Math.max(w * b.getWidth(), h * b.getHeight()) * 1.25f;
         int s = Math.max(8, Math.min((int) side, Math.min(b.getWidth(), b.getHeight())));
         int l = Math.max(0, Math.min((int) (cx - s / 2f), b.getWidth() - s)), t = Math.max(0, Math.min((int) (cy - s / 2f), b.getHeight() - s));

@@ -8,8 +8,9 @@ reaches him without anyone looking. Be careful, keep words plain, and explain wh
   with another key, and he would lose his names, tags and stories by reinstalling.
 - Break or remove `Update.java`, its daily job, or the address in `BuildConfig.HOME`. It's the only way to reach his phone. If the
   repository moves, GitHub forwards the old address as long as nobody creates a new repository under the old name.
-- Delete photos without a tap on a button that says so, or anything but Android's own trash. Originals are never edited.
-- Send photos, faces, tags or stories anywhere, put any in this repository, or put a password or key in the code. The repository and
+- Delete photos without a tap on a button that says so, or into anything but Android's own trash and OneDrive's own recycle bin (a plain
+  `DELETE`; never `permanentDelete`). Originals are never edited, and nothing is uploaded to OneDrive.
+- Send photos, faces, tags or stories anywhere (his OneDrive photos come straight from Microsoft to his phone, and that's all), put any in this repository, or put a password or key in the code. The repository and
   the app file are public.
 - Release past a failed check, or weaken a check to get past it.
 
@@ -20,11 +21,16 @@ from his phone: fix it and ship a higher version.
 
 ## Where things are
 - `android/app/src/main/java/media/cj/photos`: `MainActivity` (the screen, and `Phone`, what the pages can ask for), `Pics` (reading
-  photos), `Look` (faces, topics, sharpness, on the phone; answers in `look.db`), `Film` (videos), `Update`.
+  photos), `Look` (faces, topics, sharpness, on the phone; answers in `look.db`), `Film` (videos), `Update`,
+  `Cloud` (his own OneDrive: sign-in in the browser, the list in `cloud.db`, small pictures, the recycle bin).
 - `android/app/src/main/assets/ui`: the screens (`app.js`), remixes (`remix.js`), the eraser (`erase.js`). Face matching is
   `@vladmandic/face-api` (MIT), fetched by `get-face-model.sh`.
 - What he adds (names, tags, years, stories) is in the app's private `mine.json`. When its shape changes, old files must still open:
   `fresh()` in `app.js` fills in what's missing.
+- OneDrive photos have ids below zero, made from their OneDrive id so they never change. A photo that's on the phone and in OneDrive shows
+  once; `p.two` is the OneDrive one, and clearing the phone's clears that too unless he turned it off (`M.both`).
+- The Microsoft registration (`Cloud.CLIENT`) belongs to Jason's Microsoft account. The id is public by design; there is no secret.
 - `RAW` is every photo, `ALL` is what may be shown: people and photos he hid are left out everywhere but Organize > Hidden.
 - Remixes ask nothing of him, on purpose. The big clean-up only clears what's on the page he's looking at.
-- Test photos are made from the face library's own samples by `tests/make_photos.py`. Never use real family photos.
+- Test photos are made from the face library's own samples by `tests/make_photos.py`. Never use real family photos. `tests/onedrive.py` stands in for
+  Microsoft; tests never use a real account.

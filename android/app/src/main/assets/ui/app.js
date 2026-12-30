@@ -18,9 +18,10 @@ let WHEN = {};                                        // dates read from the pho
 // RAW is every photo on the phone; ALL is what may be shown (RAW without hidden people and photos). Screens use ALL.
 let RAW = [], ALL = [], BY = new Map(), A = {}, M = null;       // photos, by id, what the phone saw in them, what the person added
 const AUTO = {};                                      // faces we matched ourselves: "id:n" -> name
-const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0 });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
-const U = { route: 'home', q: '', decade: '', more: PAGE, open: null, list: [], moving: false, naming: false, person: '', tab: 'all', sel: [], picking: false, pick: [], year: 1985, day: '', moment: null, look: null, keep: {}, scan: null, faces: null, film: null, vid: { kind: '', choice: '', off: {}, title: '', ids: null }, play: null, erase: null, note: null, undo: null, busy: false, otag: '', tagging: false, big: 'alike', bsel: {}, stop: false, pace: null };
-const save = () => { if (!Phone.mineSave(JSON.stringify(M))) toast('Your phone is full, so that wasn’t saved.'); };
+const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0, both: true, noOD: false });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
+const U = { route: 'home', q: '', decade: '', more: PAGE, open: null, list: [], moving: false, naming: false, person: '', tab: 'all', sel: [], picking: false, pick: [], year: 1985, day: '', moment: null, look: null, keep: {}, scan: null, faces: null, film: null, vid: { kind: '', choice: '', off: {}, title: '', ids: null }, play: null, erase: null, note: null, undo: null, busy: false, otag: '', tagging: false, big: 'alike', bsel: {}, stop: false, pace: null, away: false, od: null };
+let looked = 0, saves = 0;
+const save = () => { saves++; if (!Phone.mineSave(JSON.stringify(M))) toast('Your phone is full, so that wasn’t saved.'); };
 
 const fromName = (n) => { const m = /(?:^|[^0-9])((?:19|20)\d\d)[-_]?([01]\d)[-_]?([0-3]\d)(?:[-_ T]*([0-2]\d)[-_.]?([0-5]\d))?/.exec(n); if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return 0; return new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 12), +(m[5] || 0)).getTime(); };
 const dayOf = (t) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -31,6 +32,10 @@ const older = (a, b) => when(a) - when(b);
 const decOf = (p) => { const y = yearOf(p); return y ? Math.floor(y / 10) * 10 + 's' : ''; };
 const line = (p) => (yearOf(p) || 'No date') + ' · ' + p.folder;
 const live = () => ALL;
+// OneDrive photos have ids below zero. A phone photo that's also in OneDrive shows once, and p.two is the OneDrive one's id.
+const inOD = (p) => p.id < 0, cloud = () => { try { return JSON.parse(Phone.cloud()); } catch (e) { return { on: false }; } };
+const twoOf = (ps) => M.both ? ps.filter((p) => p && p.id > 0 && p.two).length : 0;
+const alsoOD = (ps) => { const n = twoOf(ps); return n ? `<small style="display:block;font-weight:400;color:var(--fg2)">${n === ps.length ? '' : n.toLocaleString() + ' '}${n === 1 && ps.length === 1 ? 'The copy' : n === ps.length ? 'Their copies' : n === 1 ? 'copy' : 'copies'} in OneDrive ${n === 1 ? 'goes' : 'go'} too</small>` : ''; };
 const facesOf = (p) => (A[p.id] && A[p.id].f) || [];
 const hidden = (n) => n[0] === '~' || !!M.hide[n];
 const named = () => M.names.filter((n) => !hidden(n));
@@ -48,9 +53,19 @@ function inIt(p) {
 }
 
 function load() {
-  RAW = JSON.parse(Phone.photos()).map((r) => ({ id: r[0], t: (A[r[0]] && A[r[0]].t) || WHEN[r[0]] || r[1] || fromName(r[7]), folder: r[2], path: r[3], size: r[4], w: r[5], h: r[6], name: r[7], m: r[8] }));
+  const row = (r) => ({ id: r[0], t: (A[r[0]] && A[r[0]].t) || WHEN[r[0]] || r[1] || fromName(r[7]), folder: r[2], path: r[3], size: r[4], w: r[5], h: r[6], name: r[7], m: r[8], hx: r[9] || '' });
+  RAW = JSON.parse(Phone.photos()).map(row); let od = []; try { od = JSON.parse(Phone.cloudPhotos()).map(row); } catch (e) { }
+  if (od.length) {
+    const mine = new Map(), dim = (p) => Math.min(p.w, p.h) + 'x' + Math.max(p.w, p.h), two = {};
+    RAW.forEach((p) => { if (!mine.has(p.size)) mine.set(p.size, []); mine.get(p.size).push(p); });
+    od.forEach((c) => {
+      const p = (mine.get(c.size) || []).find((x) => !x.two && (x.name === c.name || (c.w && dim(x) === dim(c)))); if (!p) { RAW.push(c); return; }
+      p.two = c.id; p.hx = c.hx; two[c.id] = 1; if (!p.t) p.t = c.t;
+      ['year', 'story', 'who', 'tag', 'untag', 'hid'].forEach((k) => { if (M[k][p.id] !== undefined) M[k][c.id] = M[k][p.id]; });    // still there if the phone's copy goes one day
+    });
+  }
   RAW.sort((a, b) => (b.t || b.m) - (a.t || a.m));
-  const undated = RAW.filter((p) => !p.t && WHEN[p.id] === undefined && !(A[p.id] && A[p.id].t !== undefined)).map((p) => p.id);
+  const undated = RAW.filter((p) => p.id > 0 && !p.t && WHEN[p.id] === undefined && !(A[p.id] && A[p.id].t !== undefined)).map((p) => p.id);
   if (undated.length) { undated.forEach((i) => { WHEN[i] = 0; }); Phone.readDates(JSON.stringify(undated)); }
   BY = new Map(RAW.map((p) => [p.id, p]));
   rebuild();
@@ -62,22 +77,30 @@ const waits = {}; let tokens = 0;
 const ask = (fn) => new Promise((r) => { const t = 't' + (++tokens); waits[t] = r; fn(t); });
 async function trash(ids, on) {
   if (!ids.length) return true;
-  const was = ids.map((id) => BY.get(id)).filter(Boolean);
-  const r = await ask((t) => Phone.trash(JSON.stringify(ids), on, t));
-  if (!r.ok) return false;
-  if (on) was.forEach((p) => { M.gone[p.id] = { ...p, at: Date.now() }; }); else ids.forEach((id) => { delete M.gone[id]; });
+  const was = new Map(ids.map((id) => [id, on ? BY.get(id) : M.gone[id]]).filter((x) => x[1])), phone = ids.filter((id) => id > 0), od = ids.filter((id) => id < 0);
+  if (phone.length) { const r = await ask((t) => Phone.trash(JSON.stringify(phone), on, t)); if (!r.ok) return false; }
+  // The OneDrive copies follow the phone's: into its recycle bin with them, and back out with them.
+  const copy = {}; phone.forEach((id) => { const p = was.get(id); if (p && (on ? M.both && p.two : p.binned)) copy[on ? p.two : p.binned] = id; });
+  const cl = od.concat(Object.keys(copy).map(Number)); let went = new Set();
+  if (cl.length) { const r = await ask((t) => Phone.cloudBin(JSON.stringify(cl), on, t)); went = new Set(r.went || []); }
+  const did = ids.filter((id) => id > 0 || went.has(id)), missed = cl.length - went.size;
+  if (on) did.forEach((id) => { const p = was.get(id); if (p) M.gone[id] = { ...p, at: Date.now(), binned: p.two && went.has(p.two) ? p.two : undefined }; }); else did.forEach((id) => { delete M.gone[id]; });
   save(); load();
-  return true;
+  if (missed) toast(count(missed, 'photo') + ' in OneDrive couldn’t be ' + (on ? 'cleared' : 'put back. Look in OneDrive’s own recycle bin') + (on ? '. Nothing happened to ' + (missed === 1 ? 'it.' : 'them.') : '.'));
+  return did.length > 0;
 }
 let slow = null;
 const later = () => { if (!['clean', 'people', 'big'].includes(U.route)) { combTick(); return; } if (!slow) slow = setTimeout(() => { slow = null; refresh(); }, 500); };
 window.fromPhone = (what, d) => {
   if (what === 'did') { const w = waits[d.token]; delete waits[d.token]; if (w) w(d); return; }
-  if (what === 'look') { A[d.id] = d.v; delete TAGC[d.id]; if (!U.pace) U.pace = { at: Date.now(), n: 0 }; else U.pace.n++; if (d.done % 25 === 0 && U.route === 'people') embed(); U.scan = d.done < d.total ? d : null; if (!U.scan) { U.asked = ''; load(); afterLook(); refresh(); } else later(); return; }
+  if (what === 'look') { A[d.id] = d.v; looked++; delete TAGC[d.id]; if (!U.pace) U.pace = { at: Date.now(), n: 0 }; else U.pace.n++; if (d.done % 25 === 0 && U.route === 'people') embed(); U.scan = d.done < d.total ? d : null; if (!U.scan) { U.asked = ''; load(); afterLook(); refresh(); } else later(); return; }
+  if (what === 'away') { U.away = true; U.scan = null; U.asked = ''; match(); if (!comb()) refresh(); return; }
+  if (what === 'cloudin') { if (d.ok) { M.noOD = false; save(); U.away = false; toast('OneDrive is connected. Reading your photos.'); refresh(); } else { if (d.sorry) toast(d.sorry); refresh(); } return; }
+  if (what === 'cloud') { U.od = d; if (d.n !== U.odn || d.changed || !d.syncing) { U.odn = d.n; load(); match(); } if (!d.syncing && !d.sorry) { U.away = false; if (!U.scan) afterLook(); } refresh(); return; }
   if (what === 'dates') { WHEN = { ...WHEN, ...JSON.parse(Phone.dates()) }; load(); refresh(); return; }
   if (what === 'update') { refresh(); return; }
   if (what === 'access') { start(); return; }
-  if (what === 'back') { if (Phone.access() !== 'none') { load(); refresh(); } else start(); return; }
+  if (what === 'back') { if (Phone.access() !== 'none') { load(); refresh(); if (cloud().on) Phone.cloudSync(); } else start(); return; }
   if (what === 'stopped') { Remix.rest(); if (U.play) { U.play.on = false; tick(); draw(true); } return; }
   if (what === 'song') { M.song = d; save(); if (Remix.on) { Remix.song(d.name); Phone.play(d.uri); Remix.wake(); return; } draw(true); return; }
   if (what === 'heard') { const t = $('story'); if (t) { t.value = (t.value.trim() ? t.value.trim() + ' ' : '') + d; } return; }
@@ -89,7 +112,8 @@ window.fromPhone = (what, d) => {
   if (what === 'sorry') toast(d);
 };
 function toast(s) { $('toast').innerHTML = `<div class="toast" role="status"><span>${esc(s)}</span></div>`; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').innerHTML = ''; }, 4000); }
-const lookAt = (ps, tag) => { U.asked = tag || ''; const ids = ps.filter((p) => !A[p.id]).map((p) => p.id); if (ids.length) Phone.look(JSON.stringify(ids)); return ids.length; };
+const reach = (p) => p.id > 0 || !U.away;          // OneDrive photos wait for Wi-Fi
+const lookAt = (ps, tag) => { U.asked = tag || ''; const ids = ps.filter((p) => !A[p.id] && reach(p)).map((p) => p.id); if (ids.length) Phone.look(JSON.stringify(ids)); return ids.length; };
 
 /* ---------- Choosing the best shot ---------- */
 const isCam = (p) => /^DCIM\//i.test(p.path) && !/screenshot/i.test(p.path);
@@ -133,8 +157,8 @@ const unsure = (m) => m.length > 1 && !U.keep[m[0].id] && faults(best(m), m).som
 let net = null, embedding = false;
 const pack = (d) => btoa(String.fromCharCode(...d.map((x) => Math.max(-127, Math.min(127, Math.round(x * 200))) + 128)));
 const unpack = (s) => { const b = atob(s), o = new Float32Array(b.length); for (let i = 0; i < b.length; i++) o[i] = (b.charCodeAt(i) - 128) / 200; return o; };
-const far = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); };
-const usable = (p, f) => f[2] * 1600 * Math.min(1, p.w >= p.h ? 1 : p.w / p.h) >= 48 && Math.abs(f[7]) < 45;
+const far = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; if ((i & 15) === 15 && s > 0.36) return 9; } return Math.sqrt(s); };      // past 0.6 it's someone else
+const usable = (p, f) => f[2] * (p.id < 0 ? 800 : 1600) * Math.min(1, p.w >= p.h ? 1 : p.w / p.h) >= 48 && Math.abs(f[7]) < 45;
 const VEC = {};
 function vecs(p) { const d = A[p.id] && A[p.id].d; if (!d) return []; if (!VEC[p.id]) VEC[p.id] = d.map((s) => s ? unpack(s) : null); return VEC[p.id]; }
 const pic = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
@@ -150,28 +174,30 @@ async function embed() {
       const p = todo[i], d = [];
       for (const f of facesOf(p)) {
         if (!usable(p, f)) { d.push(null); continue; }
-        const im = await pic(`/face/${p.id}/${f[0]}/${f[1]}/${f[2]}/${f[3]}`), c = document.createElement('canvas'); c.width = c.height = 150; c.getContext('2d').drawImage(im, 0, 0, 150, 150);
+        let im; try { im = await pic(`/face/${p.id}/${f[0]}/${f[1]}/${f[2]}/${f[3]}`); } catch (e) { if (p.id > 0) throw e; d.off = true; break; } const c = document.createElement('canvas'); c.width = c.height = 150; c.getContext('2d').drawImage(im, 0, 0, 150, 150);
         d.push(pack([...await net.computeFaceDescriptor(c)]));
       }
-      if (!A[p.id]) continue;
+      if (!A[p.id] || d.off) continue;                    // OneDrive out of reach: next time
       A[p.id].d = d; Phone.saveFaces(String(p.id), JSON.stringify(d));
       U.faces = { done: i + 1, total: todo.length };
-      if (i % 12 === 11) match();
+      if (i % 12 === 11 && Date.now() - matched > 15 * matchMs) match();
       later();
     }
   } catch (e) { console.error('faces', e); if (todo.length) toast('Matching faces stopped. You can still name people on each photo.'); }
   U.faces = null; embedding = false; match(); refresh();
 }
-let QUEUE = [];
+let QUEUE = [], matched = 0, matchMs = 0;
 function match() {
+  const t0 = performance.now(), many = {};                // enough examples of each person to go by, or a big library takes too long
   const known = [], loose = [], here = {};                  // here: names already used on a photo. Nobody is in one photo twice.
   for (const k in AUTO) delete AUTO[k];
-  for (const p of RAW) { const v = vecs(p); v.forEach((x, i) => { if (!x) return; const k = p.id + ':' + i, n = M.face[k]; if (n === '-') return; if (n) { known.push([n, x]); (here[p.id] = here[p.id] || new Set()).add(n); } else loose.push([k, x, p, i]); }); }
-  const groups = [];
+  for (const p of RAW) { const v = vecs(p); v.forEach((x, i) => { if (!x) return; const k = p.id + ':' + i, n = M.face[k]; if (n === '-') return; if (n) { many[n] = (many[n] || 0) + 1; if (many[n] <= (hidden(n) ? 200 : 60)) known.push([n, x]); (here[p.id] = here[p.id] || new Set()).add(n); } else loose.push([k, x, p, i]); }); }
+  const groups = []; let fresh1 = 0;
   for (const [k, x, p, i] of loose) {
     let bn = '', bd = 9;
     for (const [n, y] of known) { if (here[p.id] && here[p.id].has(n)) continue; const d = far(x, y); if (d < bd) { bd = d; bn = n; } }
     if (bd < 0.42 && !(M.not[p.id] || []).includes(bn)) { AUTO[k] = bn; (here[p.id] = here[p.id] || new Set()).add(bn); continue; }
+    if (++fresh1 > 1500) continue;
     let g = null, gd = 0.42;
     for (const q of groups) { if (q.f.some((z) => z[1] === p)) continue; const d = far(x, q.v); if (d < gd) { gd = d; g = q; } }
     if (g) { g.f.push([k, p, i]); } else groups.push(g = { v: x, f: [[k, p, i]], like: '' });
@@ -180,17 +206,21 @@ function match() {
   rebuild();
   groups.forEach((g) => { g.f = g.f.filter((x) => !isHid(x[1])); });
   QUEUE = groups.filter((g) => g.f.length).filter((g) => !M.skip[g.f[0][0]]).sort((a, b) => b.f.length - a.f.length || when(b.f[0][1]) - when(a.f[0][1]));
+  matchMs = performance.now() - t0; matched = Date.now();
 }
 // Combing through the whole library: a spread over the years first, so remixes and tags have something early, then newest to
 // oldest. It carries on each time the app is open until every photo has been looked at.
 function comb() {
-  const l = RAW.filter((p) => !A[p.id]); if (!l.length || U.stop) return 0;
+  const all = RAW.filter((p) => !A[p.id] && reach(p)); if (!all.length || U.stop) return 0;
+  // Then OneDrive photos taken within a few minutes of another: that's where the extra shots are.
+  const near = new Set(); let q = null; RAW.filter((p) => p.t && p.id < 0).forEach((p) => { if (q && Math.abs(q.t - p.t) <= 180000) { near.add(p.id); near.add(q.id); } q = p; });
+  const l = all.filter((p) => p.id > 0).concat(all.filter((p) => near.has(p.id)), all.filter((p) => p.id < 0 && !near.has(p.id)));
   const n = U.auto ? 0 : Math.min(200, l.length), first = Array.from({ length: n }, (_, i) => l[Math.floor(i * l.length / n)]), seen = new Set(first); U.auto = true;
   return lookAt(first.concat(l.filter((p) => !seen.has(p))));
 }
 function afterLook() { match(); if (comb()) return; if (hiding() || U.route === 'people' || U.route === 'clean') embed(); }
 const combed = () => RAW.reduce((t, p) => t + (A[p.id] ? 1 : 0), 0);
-function combText() { const n = combed(), left = RAW.length - n, s = U.pace && U.pace.n > 10 ? left * (Date.now() - U.pace.at) / U.pace.n / 60000 : 0; return `Going through your photos: ${n.toLocaleString()} of ${RAW.length.toLocaleString()}${s >= 1 ? ', about ' + (s > 90 ? Math.round(s / 60) + ' hours' : Math.ceil(s) + ' min') + ' left' : ''}`; }
+function combText() { if (U.away && !RAW.some((p) => !A[p.id] && p.id > 0)) return `${combed().toLocaleString()} of ${RAW.length.toLocaleString()} looked at. The rest are in OneDrive and wait for Wi-Fi.`; const n = combed(), left = RAW.length - n, s = U.pace && U.pace.n > 10 ? left * (Date.now() - U.pace.at) / U.pace.n / 60000 : 0; return `Going through your photos: ${n.toLocaleString()} of ${RAW.length.toLocaleString()}${s >= 1 ? ', about ' + (s > 90 ? Math.round(s / 60) + ' hours' : Math.ceil(s) + ' min') + ' left' : ''}`; }
 const combBar = () => { const n = combed(); return n < RAW.length ? `<div class="sec" id="comb"><p>${combText()}</p><div class="prog"><i style="width:${Math.round(100 * n / RAW.length)}%"></i></div>${U.stop ? '<div class="row"><button class="btn sm" data-a="scanall">Carry on</button></div>' : ''}</div>` : ''; };
 let combAt = 0;
 function combTick() { const e = $('comb'); if (!e || Date.now() - combAt < 1000) return; combAt = Date.now(); e.querySelector('p').textContent = combText(); e.querySelector('i').style.width = Math.round(100 * combed() / RAW.length) + '%'; }
@@ -217,7 +247,11 @@ const addTag = (f, id) => `<form class="row" data-f="${f}"><label class="sr" for
 /* ---------- The big clean-up ---------- */
 // The whole library, a page at a time. Only what's on the page is ever cleared, and only when he taps the button.
 const BIG = { alike: 'Similar shots', copies: 'Duplicates', blur: 'Blurry', shots: 'Screenshots' }, PER = { alike: 6, copies: 18, blur: 18, shots: 18 };
-function alike() {
+// These lists are asked for several times a page, and a library can hold 50,000 photos.
+let memo = {}, memoOf = '';
+const once = (k, f) => { const key = [RAW.length, ALL.length, looked, saves].join(); if (memoOf !== key || memo.of !== ALL) { memo = { of: ALL }; memoOf = key; } return memo[k] || (memo[k] = f()); };
+const alike = () => once('alike', alike1).slice(), copies = () => once('copies', copies1);
+function alike1() {
   const out = [], last = new Map();
   ALL.filter((p) => p.t && !M.year[p.id] && A[p.id] && !A[p.id].bad && !/screenshot/i.test(p.path + p.name)).sort((a, b) => a.t - b.t || a.id - b.id).forEach((p) => {
     const m = last.get(p.path), q = m && m[m.length - 1], gap = q ? p.t - q.t : 1e12, h = q ? ham(A[p.id].h, A[q.id].h) : 64;
@@ -240,12 +274,12 @@ function big() {
   if (!n[U.big]) { const f = Object.keys(n).find((k) => n[k]); if (f) U.big = f; }
   const { k, page, out } = bigPage(), done = M.cleared ? `<p>${count(M.cleared, 'photo')} cleared so far, ${mb(M.freed)}.</p>` : '';
   const say = { alike: 'The best of each is marked Keeping. Tap a photo to keep or clear it.', copies: 'These are exact copies, and one of each stays. Tap any you want to keep.', blur: 'Tap the ones to clear. The rest stay.', shots: 'Tap the ones to clear. The rest stay.' }[k];
-  const body = !page.length ? `<div class="empty">${combed() < RAW.length ? 'Nothing to clear yet. More will show up as I go.' : 'All done. Your photos are tidy.'}</div>` : k === 'alike' ? page.map((m) => { const kk = keepOf(m); return `<section class="panel"><div class="row"><b style="flex:1">${new Date(m[0].t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b><button class="btn sm" data-a="bclose" data-id="${m[0].id}">Look closer</button><button class="btn sm" data-a="ball" data-id="${m[0].id}">Keep all</button></div><div class="strip">${m.map((p) => { const on = kk.includes(p.id), f = faults(p, m); return `<button class="tile" data-a="bkeep" data-m="${m[0].id}" data-id="${p.id}" aria-pressed="${on}"><span class="ph${on ? '' : ' dim'}"><img src="/t/${p.id}" alt="" loading="lazy">${on ? '<i class="tag">Keeping</i>' : ''}</span><span class="cap">${esc(on ? 'Keep' : f.length ? f[0][2] : 'Very similar')}</span></button>`; }).join('')}</div></section>`; }).join('') : `<div class="grid">${page.map((p) => tile(p, { a: 'bsel', sel: goes(k, p), cap: goes(k, p) ? 'Clear' : line(p) })).join('')}</div>${k === 'shots' || k === 'blur' ? '<div class="row"><button class="btn sm" data-a="bpage">Select all of these</button></div>' : ''}`;
-  return `${head('The big clean-up', ['go', 'home', 'Home'])}${done}${combBar()}${pills(Object.keys(BIG).map((x) => [x, BIG[x] + ' · ' + n[x].toLocaleString()]), k, 'btab')}${page.length ? `<p>${say}</p>` : ''}${body}<div class="dock">${note()}${page.length ? `<div class="bar"><b>${out.length ? 'Clear ' + out.length + ', ' + mb(out.reduce((t, p) => t + p.size, 0)) : 'Keep all of these'}</b><button class="btn pri" data-a="bdone"${U.busy ? ' disabled' : ''}>${out.length ? 'Clear and go on' : 'Next'}</button></div>` : ''}</div>${quick()}`;
+  const body = !page.length ? `<div class="empty">${combed() < RAW.length ? 'Nothing to clear yet. More will show up as I go.' : 'All done. Your photos are tidy.'}</div>` : k === 'alike' ? page.map((m) => { const kk = keepOf(m); return `<section class="panel"><div class="row"><b style="flex:1">${new Date(m[0].t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b><button class="btn sm" data-a="bclose" data-id="${m[0].id}">Look closer</button><button class="btn sm" data-a="ball" data-id="${m[0].id}">Keep all</button></div><div class="strip">${m.map((p) => { const on = kk.includes(p.id), f = faults(p, m); return `<button class="tile" data-a="bkeep" data-m="${m[0].id}" data-id="${p.id}" aria-pressed="${on}"><span class="ph${on ? '' : ' dim'}"><img src="/t/${p.id}" alt="" loading="lazy">${on ? '<i class="tag">Keeping</i>' : ''}</span><span class="cap">${esc(on ? 'Keep' : f.length ? f[0][2] : 'Very similar')}</span></button>`; }).join('')}</div></section>`; }).join('') : `<div class="grid">${page.map((p) => tile(p, { a: 'bsel', sel: goes(k, p), cap: (goes(k, p) ? 'Clear' + (k === 'copies' ? ' from ' + p.folder : '') : line(p)) })).join('')}</div>${k === 'shots' || k === 'blur' ? '<div class="row"><button class="btn sm" data-a="bpage">Select all of these</button></div>' : ''}`;
+  return `${head('The big clean-up', ['go', 'home', 'Home'])}${done}${combBar()}${pills(Object.keys(BIG).map((x) => [x, BIG[x] + ' · ' + n[x].toLocaleString()]), k, 'btab')}${page.length ? `<p>${say}</p>` : ''}${body}<div class="dock">${note()}${page.length ? `<div class="bar"><b>${out.length ? 'Clear ' + out.length + ', ' + mb(out.reduce((t, p) => t + p.size, 0)) : 'Keep all of these'}${alsoOD(out)}</b><button class="btn pri" data-a="bdone"${U.busy ? ' disabled' : ''}>${out.length ? 'Clear and go on' : 'Next'}</button></div>` : ''}</div>${quick()}`;
 }
 function bigCard() {
   if (ALL.length < 20 && !U.bigTest) return ''; const m = alike(), n = m.reduce((t, x) => t + x.length - 1, 0) + bigList('copies').length; if (!n && !M.cleared && combed() < RAW.length) return ''; if (!n) return '';
-  return `<section class="today"><div class="fan">${m.slice(0, 3).map((x) => `<img src="/t/${x[0].id}" alt="">`).join('')}</div><div><h2>The big clean-up</h2><p>${count(n, 'photo')} across your phone ${n === 1 ? 'looks like an extra' : 'look like extras'}. Do a few at a time, or all at once.</p></div><button class="btn pri" data-a="go" data-r="big">${M.cleared ? 'Carry on' : 'Start'}</button></section>`;
+  return `<section class="today"><div class="fan">${m.slice(0, 3).map((x) => `<img src="/t/${x[0].id}" alt="">`).join('')}</div><div><h2>The big clean-up</h2><p>${count(n, 'photo')} across your phone${cloud().on ? ' and OneDrive' : ''} ${n === 1 ? 'looks like an extra' : 'look like extras'}. Do a few at a time, or all at once.</p></div><button class="btn pri" data-a="go" data-r="big">${M.cleared ? 'Carry on' : 'Start'}</button></section>`;
 }
 
 /* ---------- Pieces ---------- */
@@ -299,6 +333,19 @@ function updateCard() {
   return '';
 }
 
+// OneDrive: one card to connect it, then a line at the bottom of Home.
+function cloudCard() {
+  const c = cloud(), d = U.od || {};
+  if (c.on && (c.syncing || d.syncing)) return `<div class="sec" role="status"><p>Reading your OneDrive: ${count(c.n || 0, 'photo')} so far</p></div>`;
+  if (c.on || (M.noOD && !c.was)) return '';
+  if (c.was) return '<section class="panel"><p><b>OneDrive needs you to sign in again.</b> Your names, tags and stories are still here.</p><div class="row"><button class="btn pri sm" data-a="odin">Sign in</button><button class="btn sm" data-a="odout">Disconnect</button></div></section>';
+  return '<section class="panel"><p><b>Are your photos in OneDrive too?</b> Connect it to see them here and include them in the big clean-up. You sign in on Microsoft’s own page. Photos go only between this phone and your OneDrive.</p><div class="row"><button class="btn pri sm" data-a="odin">Connect OneDrive</button><button class="btn sm" data-a="odno">Not now</button></div></section>';
+}
+function cloudRow() {
+  const c = cloud(), d = U.od || {}; if (!c.on) return M.noOD ? '<div class="row"><button class="btn sm" data-a="odin">Connect OneDrive</button></div>' : '';
+  return `<section class="sec"><h2>OneDrive</h2><p>${count(c.n || 0, 'photo')}${d.sorry === 'away' ? '. Couldn’t reach it just now.' : d.sorry ? '. OneDrive had a problem. I’ll try again next time.' : ''}</p><div class="row"><button class="pill" data-a="odboth" aria-pressed="${!!M.both}">${M.both ? "On" : "Off"}</button><span style="flex:1 1 200px">Clearing a photo on this phone clears its OneDrive copy too</span></div><div class="row"><button class="btn sm" data-a="odsync"${c.syncing ? ' disabled' : ''}>Check for new photos</button><button class="btn sm" data-a="odout">Disconnect</button></div></section>`;
+}
+
 /* ---------- Home ---------- */
 function onThisDay() {
   const n = new Date(), y = n.getFullYear(), doy = (d) => Math.round((Date.UTC(2001, d.getMonth(), d.getDate()) - Date.UTC(2001, 0, 1)) / DAY), t = doy(n);
@@ -317,11 +364,11 @@ function find(q) {
 function homeBody() {
   if (U.q.trim()) { const r = U.list = find(U.q); return `<section class="sec"><div class="row"><h2 style="flex:1">${count(r.length, 'photo')}</h2>${r.length ? `<button class="btn pri sm" data-a="play" data-set="list">${I.play}Play</button>` : ''}<button class="btn sm" data-a="clear">Clear</button></div>${r.length ? grid(r) : '<p>Nothing matches. Try a year, a month, a folder, a name or a word from a story.</p>'}</section>`; }
   const un = ALL.filter((p) => !yearOf(p)).length, told = Object.keys(M.story).filter((i) => BY.has(+i)).length, old = ALL.filter((p) => !M.story[p.id] && yearOf(p)), ask1 = old[old.length - 1] || ALL[0];
-  return `${updateCard()}${tagRow()}${note()}${todayCard()}${mixRow()}${bigCard()}${combBar()}
+  return `${updateCard()}${cloudCard()}${tagRow()}${note()}${todayCard()}${mixRow()}${bigCard()}${combBar()}
 <section class="sec"><h2>Make it yours</h2><div class="todo"><button data-a="go" data-r="people"><b>${named().length}</b><span>${named().length === 1 ? 'person' : 'people'} named. Name more</span></button>${un ? `<button data-a="dec" data-d="none"><b>${un.toLocaleString()}</b><span>need a year</span></button>` : ''}<button data-a="open" data-id="${ask1 ? ask1.id : ''}"><b>${told}</b><span>${told === 1 ? 'story' : 'stories'} told. Tell one</span></button></div></section>
 ${M.films.length ? `<section class="sec"><h2>Your videos</h2><div class="row">${M.films.slice(0, 6).map((f, i) => `<button class="btn" data-a="watch" data-d="${i}">${I.play}${esc(f.title)}</button>`).join('')}</div></section>` : ''}
 <section class="sec"><h2>Folders</h2><div class="grid">${folders().slice(0, 12).map((f) => tile(f.p, { a: 'folder', cap: f.name + ' · ' + f.n.toLocaleString() })).join('')}</div></section>
-<div class="row"><button class="btn sm" data-a="media">Open C&amp;J Media</button><button class="btn sm" data-a="tv">Show my phone on the TV</button></div><p style="color:var(--mute);font-size:15px">Version ${esc((() => { try { return JSON.parse(Phone.update()).version; } catch (e) { return ''; } })())}</p>`;
+${cloudRow()}<div class="row"><button class="btn sm" data-a="media">Open C&amp;J Media</button><button class="btn sm" data-a="tv">Show my phone on the TV</button></div><p style="color:var(--mute);font-size:15px">Version ${esc((() => { try { return JSON.parse(Phone.update()).version; } catch (e) { return ''; } })())}</p>`;
 }
 const tagRow = () => { const t = tagCounts().filter((x) => x[1] > 0).slice(0, 14); return t.length ? pills(t.map((x) => [x[0], x[0] + ' · ' + x[1].toLocaleString()]), '', 'tagq') : ''; };
 const home = () => `${head('Photos')}<label class="search"><span class="sr">Search your photos</span>${I.search}<input id="q" type="search" autocomplete="off" placeholder="Try beach, 2019 or a name" value="${esc(U.q)}"></label><div id="res" style="display:flex;flex-direction:column;gap:20px">${homeBody()}</div>`;
@@ -350,34 +397,35 @@ function people() {
     return `${head(esc(U.person), ['person', '', 'People'])}<div class="row" style="flex-wrap:nowrap"><span class="ava" style="flex:none">${avatar(U.person)}</span><div class="sec"><p>${count(L.length, 'photo')}${ys.length ? ', ' + ys[0] + ' to ' + ys[ys.length - 1] : ''}</p><div class="row"><button class="btn pri sm" data-a="play" data-set="list"${L.length ? '' : ' disabled'}>${I.play}Play</button><button class="btn sm" data-a="vidfor"${L.length ? '' : ' disabled'}>Make a video</button><button class="btn sm" data-a="hideperson">Never show ${esc(U.person)}</button></div></div></div>${grid(L)}`;
   }
   const todo = RAW.filter((p) => !A[p.id]).length, g = QUEUE[0];
-  const work = U.scan ? bar(U.scan.done, U.scan.total, 'Looking for faces:') + '<div class="row"><button class="btn sm" data-a="stopscan">Stop for now</button></div>' : U.faces ? bar(U.faces.done, U.faces.total, 'Matching faces:') : todo ? `<div class="panel"><p><b>${count(todo, 'photo')} to look through.</b> It happens on this phone, newest first, while the app is open. Nothing is sent anywhere.</p><div class="row"><button class="btn pri sm" data-a="scanall">Find the faces</button></div></div>` : '';
+  const work = U.scan ? bar(U.scan.done, U.scan.total, 'Looking for faces:') + '<div class="row"><button class="btn sm" data-a="stopscan">Stop for now</button></div>' : U.faces ? bar(U.faces.done, U.faces.total, 'Matching faces:') : todo ? `<div class="panel"><p><b>${count(todo, 'photo')} to look through.</b> It happens on this phone while the app is open. Nothing is sent anywhere.</p><div class="row"><button class="btn pri sm" data-a="scanall">Find the faces</button></div></div>` : '';
   const ask1 = g ? `<section class="who"><div>${faceImg(g.f[0][1], g.f[0][2], 'facebig')}</div><div class="sec"><h2>${g.like && hidden(g.like) ? 'Is this someone you hid?' : g.like ? 'Is this ' + esc(g.like) + '?' : 'Who is this?'}</h2><p>${esc(line(g.f[0][1]))}. In ${count(g.f.length, 'photo')}.</p><div class="row">${(g.like ? [g.like] : []).concat(names.filter((n) => n !== g.like)).map((n) => `<button class="btn sm" data-a="name" data-n="${esc(n)}">${hidden(n) ? 'Yes, keep hidden' : esc(n)}</button>`).join('')}</div>${addName('name')}<div class="row"><button class="link" data-a="skip">Not sure, skip</button><button class="link" data-a="nobody">Nobody I know</button><button class="link" data-a="hideface">Never show this person</button></div></div></section>` : '';
   return `${head('People')}${note()}${work}${ask1}${names.length ? `<section class="sec"><h2>Everyone</h2><div class="folk">${names.map((n) => `<button data-a="person" data-n="${esc(n)}"><span class="ava">${avatar(n)}</span>${esc(n)}<small>${count(ALL.filter((p) => who(p).includes(n)).length, 'photo')}</small></button>`).join('')}</div></section>` : !g && !work ? '<p>No clear faces found yet.</p>' : ''}${nh ? `<div class="row"><button class="link" data-a="hidtab">${count(nh, 'person').replace('persons', 'people')} hidden. See or undo</button></div>` : ''}`;
 }
 
 /* ---------- Organize ---------- */
-function copies() {
+// OneDrive says which of its files are exactly the same (hx); on the phone it's the same size and the same look.
+function copies1() {
   const by = new Map(), need = [];
   ALL.forEach((p) => { if (!p.size) return; const k = p.size + ':' + p.w + ':' + p.h; if (!by.has(k)) by.set(k, []); by.get(k).push(p); });
   const extra = [], keep = {};
   by.forEach((g) => {
     if (g.length < 2) return;
-    g.forEach((p) => { if (!A[p.id]) need.push(p); });
-    const hs = new Map(); g.filter((p) => A[p.id] && A[p.id].h).forEach((p) => { const h = A[p.id].h; if (!hs.has(h)) hs.set(h, []); hs.get(h).push(p); });
-    hs.forEach((s) => { if (s.length < 2) return; s.sort((a, b) => (M.story[b.id] ? 1 : 0) - (M.story[a.id] ? 1 : 0) || /download|whatsapp|sent/i.test(a.path) - /download|whatsapp|sent/i.test(b.path) || a.m - b.m); s.slice(1).forEach((p) => { extra.push(p); keep[p.id] = s[0]; }); });
+    g.forEach((p) => { if (!A[p.id] && !p.hx && reach(p)) need.push(p); });
+    const hs = new Map(); g.filter((p) => p.hx || (A[p.id] && A[p.id].h)).forEach((p) => { const h = p.hx || A[p.id].h; if (!hs.has(h)) hs.set(h, []); hs.get(h).push(p); });
+    hs.forEach((s) => { if (s.length < 2) return; s.sort((a, b) => (a.id < 0) - (b.id < 0) || (M.story[b.id] ? 1 : 0) - (M.story[a.id] ? 1 : 0) || /download|whatsapp|sent/i.test(a.path) - /download|whatsapp|sent/i.test(b.path) || a.m - b.m); s.slice(1).forEach((p) => { extra.push(p); keep[p.id] = s[0]; }); });
   });
   return { extra, need, keep };
 }
 function organize() {
   const gone = Object.values(M.gone).sort((a, b) => b.at - a.at), n = U.sel.length; let list = ALL, hint = 'Tap the photos you want to tag, move, send or delete.', cap = null;
   const tc = U.tab === 'all' ? tagCounts().filter((x) => x[1] > 0) : []; if (U.otag && !tc.some((x) => x[0] === U.otag)) U.otag = ''; if (U.tab === 'all' && U.otag) list = ALL.filter((p) => tagsOf(p).includes(U.otag));
-  if (U.tab === 'gone') { list = gone; hint = 'Your phone keeps cleared photos for 30 days. Tap the ones to put back.'; }
+  if (U.tab === 'gone') { list = gone; hint = (gone.some((p) => p.id < 0 || p.binned) ? 'Your phone and OneDrive keep' : 'Your phone keeps') + ' cleared photos for 30 days. Tap the ones to put back.'; }
   if (U.tab === 'hid') { list = RAW.filter(isHid); hint = list.length ? 'These never show anywhere else in the app. Nothing was deleted. Tap any you want back.' : 'To hide someone, open People and choose “Never show this person”.'; }
   if (U.tab === 'copies') { const c = copies(); list = c.extra; cap = (p) => 'Copy of one in ' + c.keep[p.id].folder; hint = c.need.length ? '' : list.length ? 'These match another photo exactly. One of each stays.' : ''; if (c.need.length && !U.scan) lookAt(c.need); if (c.need.length) hint = 'Checking ' + count(c.need.length, 'photo') + ' for copies…'; }
   return `${head('Organize')}${pills([['all', 'All photos'], ['copies', 'Duplicates'], ['gone', 'Recently deleted'], ['hid', 'Hidden']], U.tab, 'otab')}${U.tab === 'all' ? `<div class="row"><button class="btn sm" data-a="go" data-r="clean">Clean up a day</button><button class="btn sm" data-a="go" data-r="big">The big clean-up</button></div>${tc.length ? pills([['', 'Every tag']].concat(tc.map((x) => [x[0], x[0] + ' · ' + x[1].toLocaleString()])), U.otag, 'otagf') : ''}` : ''}${hint ? `<p>${hint}</p>` : ''}${U.tab === 'copies' && list.length && !n ? '<div class="row"><button class="btn sm" data-a="selall">Select them all</button></div>' : ''}${U.tab === 'hid' && hiding() ? `<div class="folk">${Object.keys(M.hide).map((n) => `<button data-a="unhide" data-n="${esc(n)}"><span class="ava">${avatar(n)}</span>${n[0] === '~' ? 'No name' : esc(n)}<small>Show again</small></button>`).join('')}</div>` : ''}
 ${list.length ? grid(list, (p) => ({ a: 'osel', sel: U.sel.includes(p.id), cap: cap ? cap(p) : null })) : '<div class="empty">All tidy here</div>'}
-<div class="dock">${U.tagging && n ? `<div class="panel"><b>Tag these</b><div class="row" style="max-height:32vh;overflow-y:auto">${[...new Set(tagCounts().map((x) => x[0]).concat(TAGS.map((x) => x[0])))].map((t) => { const on = U.sel.every((i) => BY.has(i) && tagsOf(BY.get(i)).includes(t)); return `<button class="pill" data-a="otagset" data-d="${esc(t)}" aria-pressed="${on}">${esc(t)}</button>`; }).join('')}</div>${addTag('newtags', 'nt')}</div>` : ''}${U.picking && n ? `<div class="panel"><b>Move to</b><div class="row" style="max-height:32vh;overflow-y:auto">${folders().map((f) => `<button class="btn sm" data-a="omove" data-d="${esc(f.path)}">${esc(f.name)}</button>`).join('')}</div><form class="row" data-f="newfolder"><label class="sr" for="nf">New folder</label><input id="nf" autocomplete="off" maxlength="60" placeholder="New folder" style="flex:1 1 140px;min-width:0;height:46px;border-radius:12px;border:1px solid var(--line2);background:var(--well);padding:0 14px"><button class="btn sm" type="submit">Create</button></form></div>` : ''}
-${n ? `<div class="bar"><b>${count(n, 'photo')}</b><button class="btn sm" data-a="oclear">Cancel</button>${U.tab === 'hid' ? '<button class="btn pri sm" data-a="oshow">Show again</button>' : U.tab === 'gone' ? '<button class="btn pri sm" data-a="oback">Put back</button>' : `<button class="btn sm" data-a="otagp" aria-expanded="${U.tagging}">Tag</button><button class="btn sm" data-a="osend">Send</button><button class="btn pri sm" data-a="opick" aria-expanded="${U.picking}">Move</button><button class="btn warn sm" data-a="odel">Delete</button>`}</div>` : ''}${note()}</div>${n ? '' : quick()}`;
+<div class="dock">${U.tagging && n ? `<div class="panel"><b>Tag these</b><div class="row" style="max-height:32vh;overflow-y:auto">${[...new Set(tagCounts().map((x) => x[0]).concat(TAGS.map((x) => x[0])))].map((t) => { const on = U.sel.every((i) => BY.has(i) && tagsOf(BY.get(i)).includes(t)); return `<button class="pill" data-a="otagset" data-d="${esc(t)}" aria-pressed="${on}">${esc(t)}</button>`; }).join('')}</div>${addTag('newtags', 'nt')}</div>` : ''}${U.picking && n ? `<div class="panel"><b>Move to</b><div class="row" style="max-height:32vh;overflow-y:auto">${folders().filter((f) => !/^OneDrive\//.test(f.path)).map((f) => `<button class="btn sm" data-a="omove" data-d="${esc(f.path)}">${esc(f.name)}</button>`).join('')}</div><form class="row" data-f="newfolder"><label class="sr" for="nf">New folder</label><input id="nf" autocomplete="off" maxlength="60" placeholder="New folder" style="flex:1 1 140px;min-width:0;height:46px;border-radius:12px;border:1px solid var(--line2);background:var(--well);padding:0 14px"><button class="btn sm" type="submit">Create</button></form></div>` : ''}
+${n ? `<div class="bar"><b>${count(n, 'photo')}${U.tab === 'gone' || U.tab === 'hid' ? '' : alsoOD(U.sel.map((i) => BY.get(i)))}</b><button class="btn sm" data-a="oclear">Cancel</button>${U.tab === 'hid' ? '<button class="btn pri sm" data-a="oshow">Show again</button>' : U.tab === 'gone' ? '<button class="btn pri sm" data-a="oback">Put back</button>' : `<button class="btn sm" data-a="otagp" aria-expanded="${U.tagging}">Tag</button><button class="btn sm" data-a="osend">Send</button><button class="btn pri sm" data-a="opick" aria-expanded="${U.picking}">Move</button><button class="btn warn sm" data-a="odel">Delete</button>`}</div>` : ''}${note()}</div>${n ? '' : quick()}`;
 }
 
 /* ---------- Clean up a day ---------- */
@@ -400,7 +448,7 @@ function clean() {
   return `${title}${nav}<p style="font-size:19px">${count(shots.length, 'photo')}, ${count(ms.length, 'moment')}. The best of each is picked below.${eye ? ` ${eye === 1 ? 'One needs' : eye + ' need'} your eye.` : ''}</p>${note()}
 <div class="moments">${ms.map((x) => { const kk = keepOf(x), p = x.find((y) => y.id === kk[0]), u = unsure(x), f = faults(p, x); return `<button class="moment${u ? ' ask' : ''}" data-a="cgo" data-id="${x[0].id}"><span class="ph"><img src="/t/${p.id}" alt="">${u ? '<i class="tag">Take a look</i>' : ''}</span><b>${new Date(x[0].t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</b><span class="cap">Keeping ${kk.length} of ${x.length}</span><span class="cap">${esc(x.length === 1 ? 'Only one, so it stays' : f.length ? f[0][2] : 'Looks good')}</span></button>`; }).join('')}</div>
 <section class="sec"><h2>What makes a good photo?</h2><div class="row">${CARES.map((c) => `<button class="pill" data-a="care" data-d="${c[0]}" aria-pressed="${M.care[c[0]]}">${c[1]}</button>`).join('')}</div></section>${quick()}
-<div class="dock"><div class="bar"><b>Keep ${keep.length}, clear ${n}</b><button class="btn pri" data-a="cdone"${U.busy ? ' disabled' : ''}>${n ? 'Clean up' : 'Done'}</button></div></div>`;
+<div class="dock"><div class="bar"><b>Keep ${keep.length}, clear ${n}${alsoOD(shots.filter((p) => !keep.includes(p.id)))}</b><button class="btn pri" data-a="cdone"${U.busy ? ' disabled' : ''}>${n ? 'Clean up' : 'Done'}</button></div></div>`;
 }
 
 /* ---------- Make a video ---------- */
@@ -430,13 +478,13 @@ function video() {
 function sheet() {
   const p = BY.get(U.open); if (!p) return ''; const L = U.list.map((x) => x.id), i = L.indexOf(p.id), y = yearOf(p), w = who(p);
   return `<div class="over"><div class="sheet" role="dialog" aria-modal="true" aria-label="Photo"><div class="row"><button class="back" id="shut" data-a="shut">${I.back}Close</button><span style="flex:1"></span>${i >= 0 ? `<button class="btn sm" data-a="step" data-d="-1" aria-label="Previous photo"${i > 0 ? '' : ' disabled'}>${I.prev}</button><button class="btn sm" data-a="step" data-d="1" aria-label="Next photo"${i < L.length - 1 ? '' : ' disabled'}>${I.next}</button>` : ''}</div>
-<div class="cols"><div class="big view"><img src="/p/${p.id}" alt="${esc(line(p))}"></div><div class="sec" style="gap:18px;min-width:0"><p style="font-size:19px"><b>${esc(p.folder)}</b>${p.t && !M.year[p.id] ? ', ' + new Date(p.t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p>
+<div class="cols"><div class="big view"><img src="/p/${p.id}" alt="${esc(line(p))}"></div><div class="sec" style="gap:18px;min-width:0"><p style="font-size:19px"><b>${esc(p.folder)}</b>${inOD(p) ? ' in OneDrive' : ''}${p.t && !M.year[p.id] ? ', ' + new Date(p.t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''}</p>
 <label class="field" for="story">The story behind this photo<textarea id="story" placeholder="Who was there? What was happening?">${esc(M.story[p.id] || '')}</textarea></label><div class="row"><button class="btn pri sm" data-a="story">Save the story</button><button class="btn sm" data-a="hear">${I.mic}Say it</button></div>
 <div class="field">Who’s in it?<div class="row">${named().map((n) => `<button class="pill" data-a="tag" data-n="${esc(n)}" aria-pressed="${w.includes(n)}">${esc(n)}</button>`).join('')}</div>${addName('tag')}</div>
 <div class="field">Tags<div class="row">${tagsOf(p).map((t) => `<button class="pill" data-a="tagx" data-d="${esc(t)}" aria-pressed="true" aria-label="${esc(t)}, tap to remove">${esc(t)} ×</button>`).join('') || (A[p.id] ? 'None yet' : 'Not looked at yet')}</div>${addTag('newtag', 'ng')}</div>
 <div class="field">When was it?<div class="row"><div class="step"><button data-a="yr" data-d="-1" aria-label="Earlier year">−</button><output>${y || '?'}</output><button data-a="yr" data-d="1" aria-label="Later year">+</button></div>${M.year[p.id] && p.t ? '<button class="btn sm" data-a="yr0">Use the photo’s own date</button>' : ''}</div></div>
-${U.moving ? `<div class="field">Move to<div class="row">${folders().filter((f) => f.path !== p.path).slice(0, 24).map((f) => `<button class="btn sm" data-a="mvto" data-d="${esc(f.path)}">${esc(f.name)}</button>`).join('')}</div></div>` : ''}
-<div class="row"><button class="btn sm" data-a="play" data-set="from">${I.play}Play from here</button><button class="btn sm" data-a="erase" data-id="${p.id}">Remove something</button><button class="btn sm" data-a="mv">Move</button><button class="btn sm" data-a="send1">Send</button><button class="btn sm" data-a="hidephoto">Never show this photo</button><button class="btn warn sm" data-a="del">Delete</button></div>${note()}</div></div></div></div>`;
+${U.moving && !inOD(p) ? `<div class="field">Move to<div class="row">${folders().filter((f) => f.path !== p.path && !/^OneDrive\//.test(f.path)).slice(0, 24).map((f) => `<button class="btn sm" data-a="mvto" data-d="${esc(f.path)}">${esc(f.name)}</button>`).join('')}</div></div>` : ''}
+<div class="row"><button class="btn sm" data-a="play" data-set="from">${I.play}Play from here</button><button class="btn sm" data-a="erase" data-id="${p.id}">Remove something</button>${inOD(p) ? "" : `<button class="btn sm" data-a="mv">Move</button><button class="btn sm" data-a="send1">Send</button>`}<button class="btn sm" data-a="hidephoto">Never show this photo</button><button class="btn warn sm" data-a="del">Delete</button></div>${twoOf([p]) ? "<p>It’s in OneDrive too. Delete clears both.</p>" : ""}${note()}</div></div></div></div>`;
 }
 
 /* ---------- Taking people out of the background ---------- */
@@ -530,6 +578,7 @@ async function clear(ids, msg) {
   return true;
 }
 async function moveTo(ids, path) {
+  if (ids.some((i) => i < 0)) { toast('OneDrive photos stay in their own folders for now. Pick only ones on this phone to move.'); return false; }
   const was = {}; ids.forEach((i) => { const p = BY.get(i); (was[p.path] = was[p.path] || []).push(i); });
   const r = await ask((t) => Phone.move(JSON.stringify(ids), path, t)), n = r.moved ? r.moved.length : 0; load();
   if (!n) { toast('Those couldn’t be moved.'); return false; }
@@ -546,6 +595,8 @@ function nameFace(n) { const g = QUEUE[0]; if (!g || !n) return; const keys = g.
 const typedStory = () => { const t = $('story'); if (t && U.open !== null) { const v = t.value.trim(); if (v !== (M.story[U.open] || '')) { if (v) M.story[U.open] = v; else delete M.story[U.open]; save(); return true; } } return false; };
 
 const ACT = {
+  odin: () => { Phone.cloudIn(); return false; }, odno: () => { M.noOD = true; save(); }, odboth: () => { M.both = !M.both; save(); }, odsync: () => { U.away = false; U.od = { syncing: true }; Phone.cloudSync(); },
+  odout: () => { Phone.look('[]'); Phone.cloudOut(); U.od = null; U.odn = 0; U.scan = null; M.noOD = true; save(); load(); match(); toast('Disconnected. Nothing in your OneDrive was changed.'); },
   letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { Phone.updateNow(); return false; },
   allow: () => { Phone.askAccess(); return false; }, settings: () => { Phone.appSettings(); return false; },
   go: (d) => go(d.r), more: () => { U.more += PAGE; }, clear: () => { U.q = ''; U.more = PAGE; }, folder: (d) => { const p = BY.get(+d.id); U.q = p.folder; U.more = PAGE; },
@@ -574,7 +625,7 @@ const ACT = {
   ball: (d) => { const m = alike().find((x) => x[0].id === +d.id); if (m) U.keep[m[0].id] = m.map((p) => p.id); }, bclose: (d) => { const m = alike().find((x) => x[0].id === +d.id); if (m) { U.list = m; U.open = keepOf(m)[0]; U.moving = false; } },
   bdone: async () => { const { all, out } = bigPage(), ids = out.map((p) => p.id), size = out.reduce((t, p) => t + p.size, 0), kept = all.filter((p) => !ids.includes(p.id)).map((p) => p.id); if (ids.length && !(await clear(ids, 'Cleared ' + count(ids.length, 'photo') + '. You can put them back for 30 days.'))) return; kept.forEach((i) => { M.big[i] = 1; }); M.cleared += ids.length; M.freed += size; save(); const back = U.undo; if (ids.length) U.undo = async () => { if (await back()) { kept.forEach((i) => { delete M.big[i]; }); M.cleared -= ids.length; M.freed -= size; save(); } }; },
   name: (d) => nameFace(d.n), skip: () => { const g = QUEUE[0]; if (g) { M.skip[g.f[0][0]] = 1; save(); match(); } }, nobody: () => { const g = QUEUE[0]; if (g) { g.f.forEach((x) => { M.face[x[0]] = '-'; }); save(); match(); } },
-  otab: (d) => { U.tab = d.d; U.sel = []; U.picking = false; U.more = PAGE; U.note = null; U.undo = null; }, osel: (d) => { const i = +d.id; U.sel = U.sel.includes(i) ? U.sel.filter((x) => x !== i) : U.sel.concat(i); U.note = null; }, selall: () => { U.sel = copies().extra.map((p) => p.id); }, oclear: () => { U.sel = []; U.picking = false; }, opick: () => { U.picking = !U.picking; U.tagging = false; }, osend: () => { Phone.share(JSON.stringify(U.sel), false); return false; },
+  otab: (d) => { U.tab = d.d; U.sel = []; U.picking = false; U.more = PAGE; U.note = null; U.undo = null; }, osel: (d) => { const i = +d.id; U.sel = U.sel.includes(i) ? U.sel.filter((x) => x !== i) : U.sel.concat(i); U.note = null; }, selall: () => { U.sel = copies().extra.map((p) => p.id); }, oclear: () => { U.sel = []; U.picking = false; }, opick: () => { U.picking = !U.picking; U.tagging = false; }, osend: () => { if (U.sel.some((i) => i < 0)) { toast('Send works for photos on this phone. For the others, use the OneDrive app.'); return false; } Phone.share(JSON.stringify(U.sel), false); return false; },
   omove: async (d) => { if (await moveTo(U.sel, d.d)) { U.sel = []; U.picking = false; } }, odel: async () => { if (await clear(U.sel)) { U.sel = []; U.picking = false; } }, oback: async () => { const n = U.sel.length; if (await trash(U.sel, false)) { undoable('Put back ' + count(n, 'photo') + '.', null); U.sel = []; } else toast('Those couldn’t be put back.'); },
   clean: (d) => { go('clean'); U.day = d.d; }, cday: (d) => { U.day = d.d; U.moment = null; U.note = null; U.undo = null; U.more = PAGE; }, cgo: (d) => { U.moment = +d.id; U.look = null; U.note = null; }, clist: () => { U.moment = null; }, clook: (d) => { U.look = +d.id; },
   cnext: () => { const ms = moments(U.day), i = ms.findIndex((m) => m[0].id === U.moment); U.moment = ms[i + 1][0].id; U.look = null; }, conly: () => { U.keep[U.moment] = [U.look]; }, calso: () => { const m = moments(U.day).find((x) => x[0].id === U.moment); U.keep[U.moment] = keepOf(m).concat(U.look); }, cdrop: () => { const m = moments(U.day).find((x) => x[0].id === U.moment), k = keepOf(m), id = U.look || k[0]; U.keep[U.moment] = k.filter((x) => x !== id); U.look = id; },
@@ -609,9 +660,10 @@ window.goBack = () => {
 function start() {
   if (!M) { M = fresh(); try { const s = Phone.mineRead(); if (s) M = Object.assign(fresh(), JSON.parse(s)); } catch (e) { toast('Your names and stories couldn’t be read.'); } }
   const a = Phone.access();
-  if (a === 'none') { $('main').innerHTML = `<div class="setup"><h1>Your photos, made easy</h1><p>Clean up the day’s photos, tell their stories, find anyone, and play them with your music.</p><p>Your photos stay on this phone. It only goes online to update itself, and nothing leaves unless you send it.</p><button class="btn pri" data-a="allow">Let it see my photos</button><button class="link" data-a="settings">I said no before. Open settings</button></div>`; $('main').dataset.on = ''; document.querySelector('.nav').style.display = 'none'; return; }
+  if (a === 'none') { $('main').innerHTML = `<div class="setup"><h1>Your photos, made easy</h1><p>Clean up the day’s photos, tell their stories, find anyone, and play them with your music.</p><p>Your photos stay yours. The app goes online to update itself, and to your own OneDrive if you connect it. Nothing goes anywhere else unless you send it.</p><button class="btn pri" data-a="allow">Let it see my photos</button><button class="link" data-a="settings">I said no before. Open settings</button></div>`; $('main').dataset.on = ''; document.querySelector('.nav').style.display = 'none'; return; }
   document.querySelector('.nav').style.display = ''; $('main').dataset.on = '1'; try { A = JSON.parse(Phone.looks()); WHEN = JSON.parse(Phone.dates()); } catch (e) { A = A || {}; } load(); match(); draw();
   if (a === 'some') toast('You shared only some photos. Allow all in Settings to see the rest.');
+  if (cloud().on) Phone.cloudSync();
   const k = daysWithPhotos().find((d) => !M.clean[d]); if (!(k && lookAt(dayShots(k), k))) afterLook();      // get today's ready
 }
 start();

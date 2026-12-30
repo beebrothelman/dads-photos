@@ -6,7 +6,9 @@ adb wait-for-device; adb shell settings put global hide_error_dialogs 1; sleep 1
 for i in 1 2 3 4 5 6; do adb push photos/DCIM photos/Pictures photos/Download /sdcard/ && break; sleep 10; done
 adb shell content call --method scan_volume --uri content://media --arg external_primary; sleep 5
 adb install -r test-build/test.apk
-timeout 1300 python3 "$T/phone.py" out/shots
+pkill -f onedrive.py; python3 "$T/onedrive.py" photos 2> out/onedrive.txt &
+sleep 3
+timeout 1700 python3 "$T/phone.py" out/shots
 timeout 700 sh "$T/update.sh" > out/update.txt 2>&1
 timeout 30 adb exec-out screencap -p > out/shots/99-after-update.png
 timeout 30 adb logcat -d -b crash > out/crash.txt

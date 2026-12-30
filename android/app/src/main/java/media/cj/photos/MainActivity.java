@@ -35,6 +35,8 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -45,8 +47,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** The app's one screen. The pages are in assets/ui; everything they ask the phone for goes through Phone, below. */
 public class MainActivity extends Activity {
@@ -54,6 +58,7 @@ public class MainActivity extends Activity {
     private static final int ASK_PHOTOS = 1, PICK_SONG = 2, HEAR = 3;
     private WebView web;
     private Pics pics;
+    private Cloud cloud;
     private Look look;
     private Film film;
     private MediaPlayer music;
@@ -63,8 +68,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle s) {
         super.onCreate(s);
-        pics = new Pics(this);
-        look = new Look(this, pics);
+        cloud = new Cloud(this);
+        pics = new Pics(this, cloud);
+        look = new Look(this, pics, cloud);
         film = new Film(this, pics);
         web = new WebView(this);
         web.setBackgroundColor(0xFF0C1322);
@@ -74,12 +80,27 @@ public class MainActivity extends Activity {
         w.setAllowFileAccess(false);
         w.setAllowContentAccess(false);
         w.setMediaPlaybackRequiresUserGesture(false);
-        w.setBlockNetworkLoads(true);            // the pages can't reach the internet at all; only Update.java goes online
+        w.setBlockNetworkLoads(true);            // the pages can't reach the internet at all; only Update.java and Cloud.java go online
         web.setWebViewClient(new Pages());
         web.addJavascriptInterface(new Phone(), "Phone");
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         setContentView(web);
         web.loadUrl(HOME);
+        if (s == null) signedIn(getIntent());
+    }
+
+    /** Back from Microsoft's sign-in page. */
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); signedIn(i); }
+    private void signedIn(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        if (u == null || !"media.cj.photos".equals(u.getScheme())) return;
+        i.setData(null);
+        new Thread(() -> {
+            String sorry = cloud.cameBack(u);
+            if (sorry.equals("old")) return;
+            tell("cloudin", obj("ok", sorry.isEmpty(), "sorry", sorry.equals("no") ? "" : sorry));
+            if (sorry.isEmpty()) cloud.sync(o -> tell("cloud", o));
+        }).start();
     }
 
     @Override protected void onDestroy() { look.stop(); film.stop(); quiet(); web.destroy(); super.onDestroy(); }
@@ -118,7 +139,7 @@ public class MainActivity extends Activity {
         return o;
     }
 
-    /** Serves the app's own pages and the phone's photos. Nothing comes from the internet; the app has no permission for it. */
+    /** Serves the app's own pages, the phone's photos and, for ids below zero, OneDrive's. The pages themselves can't reach the internet. */
     private class Pages extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !"photos.cj.local".equals(r.getUrl().getHost()); }
 
@@ -126,20 +147,43 @@ public class MainActivity extends Activity {
             Uri u = r.getUrl();
             List<String> p = u.getPathSegments();
             if (!"photos.cj.local".equals(u.getHost()) || p.size() < 2) return no();
+            if (!"ui".equals(p.get(0)) && p.get(1).startsWith("-")) return later(p);
             try {
                 switch (p.get(0)) {
                     case "ui": {
                         String path = String.join("/", p);
                         return ok(type(path), getAssets().open(path), false);
                     }
-                    case "t": return photo(pics.thumb(Long.parseLong(p.get(1))));
-                    case "s": return photo(Pics.jpeg(pics.load(Long.parseLong(p.get(1)), 24), 90));      // tiny: stretched, it looks blurred
-                    case "p": return photo(Pics.jpeg(pics.load(Long.parseLong(p.get(1)), 1600), 88));
-                    case "full": return photo(Pics.jpeg(pics.load(Long.parseLong(p.get(1)), 4096), 95));
-                    case "face": return photo(pics.face(Long.parseLong(p.get(1)), f(p, 2), f(p, 3), f(p, 4), f(p, 5)));
+                    default: { byte[] b = picture(p); if (b != null) return photo(b); }
                 }
             } catch (Throwable e) { Log.w("DadsPhotos", "can't open " + u.getPath() + ": " + e); }
             return no();
+        }
+
+        private byte[] picture(List<String> p) throws IOException {
+            long id = Long.parseLong(p.get(1));
+            switch (p.get(0)) {
+                case "t": return pics.thumb(id);
+                case "s": return Pics.jpeg(pics.load(id, 24), 90);      // tiny: stretched, it looks blurred
+                case "p": return Pics.jpeg(pics.load(id, 1600), 88);
+                case "full": return Pics.jpeg(pics.load(id, 4096), 95);
+                case "face": return pics.face(id, f(p, 2), f(p, 3), f(p, 4), f(p, 5));
+            }
+            return null;
+        }
+        /** OneDrive pictures take a moment, so several are fetched at once and the page waits for each one by itself. */
+        private WebResourceResponse later(List<String> p) {
+            Future<byte[]> f = cloud.show.submit(() -> picture(p));
+            return ok("image/jpeg", new InputStream() {
+                private InputStream in;
+                private InputStream in() throws IOException {
+                    if (in == null) try { byte[] b = f.get(); if (b == null) throw new IOException("nothing there"); in = new ByteArrayInputStream(b); }
+                    catch (ExecutionException | InterruptedException e) { Log.i("DadsPhotos", "onedrive picture: " + e.getCause()); throw new IOException(e); }
+                    return in;
+                }
+                @Override public int read() throws IOException { return in().read(); }
+                @Override public int read(byte[] b, int o, int n) throws IOException { return in().read(b, o, n); }
+            }, true);
         }
 
         private float f(List<String> p, int i) { return Float.parseFloat(p.get(i)); }
@@ -230,10 +274,32 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void askQuick() { if (Build.VERSION.SDK_INT >= 31) go(new Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:" + getPackageName())), "Couldn't open that setting."); }
 
         @JavascriptInterface public String photos() { try { return pics.list(); } catch (SecurityException e) { return "[]"; } }
+
+        /* OneDrive. Its photos have ids below zero. */
+        @JavascriptInterface public String cloud() { return cloud.status(); }
+        @JavascriptInterface public String cloudPhotos() { return cloud.list(); }
+        @JavascriptInterface public void cloudIn() { go(new Intent(Intent.ACTION_VIEW, cloud.page()).addCategory(Intent.CATEGORY_BROWSABLE), "This phone has no web browser to sign in with."); }
+        @JavascriptInterface public void cloudSync() { cloud.sync(o -> tell("cloud", o)); }
+        @JavascriptInterface public void cloudOut() { cloud.leave(); }
+        /** OneDrive's recycle bin, in or out. "went" lists the ones that really moved. */
+        @JavascriptInterface public void cloudBin(String json, boolean in, String token) throws JSONException {
+            long[] a = ids(json);
+            work.execute(() -> {
+                if (in) for (long i : a) pics.keepThumb(i);
+                JSONArray went = new JSONArray(cloud.bin(a, in));
+                tell("did", obj("token", token, "ok", went.length() == a.length, "went", went));
+            });
+        }
+
         @JavascriptInterface public String dates() { return look.dates(); }
         @JavascriptInterface public void readDates(String json) throws JSONException { look.readDates(ids(json), () -> tell("dates", null)); }
         @JavascriptInterface public String looks() { return look.all(); }
-        @JavascriptInterface public void look(String json) throws JSONException { look.scan(ids(json), (id, v, done, total) -> tell("look", obj("id", id, "v", v, "done", done, "total", total))); }
+        @JavascriptInterface public void look(String json) throws JSONException { 
+            look.scan(ids(json), new Look.Seen() {
+                public void one(long id, JSONObject v, int done, int total) { tell("look", obj("id", id, "v", v, "done", done, "total", total)); }
+                public void away() { tell("away", null); }
+            });
+        }
         @JavascriptInterface public void saveFaces(String id, String json) { look.saveFaces(Long.parseLong(id), json); }
 
         /** Years, stories and names: what the person added. Written to a second file first, so a crash can't lose it. */
