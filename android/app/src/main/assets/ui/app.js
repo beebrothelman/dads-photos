@@ -125,13 +125,14 @@ const dayShots = (k) => ALL.filter((p) => p.t && isCam(p) && dayOf(p.t) === k).s
 // SAME: how many spots two photos share, from the phone (Same.java). It still works when he steps, zooms or tilts between shots.
 let SAME = {}, WANT = {}, asking = 0;
 const ENOUGH = 30, pairOf = (a, b) => Math.min(a.id, b.id) + ':' + Math.max(a.id, b.id);
-// The same background with someone else in front of it is a different picture. Every face in the smaller group must be in the other.
+// The same background with someone else in front of it is a different picture. On average the faces must be
+// the same ones: from a step away they differ by up to 0.37, other people by 0.44 or more. In doubt, both photos stay.
 function samePeople(a, b) {
   const F = (p) => split(p).main, x = F(a), y = F(b); if (!x.length && !y.length) return true;
   if (!x.length || !y.length) return Math.max(...x.concat(y).map((f) => f[3])) < 0.12;               // a small face can be missed in one of them
   const V = (p, l) => { const v = vecs(p); return l.map((f) => v[facesOf(p).indexOf(f)]).filter(Boolean); }, u = V(a, x), w = V(b, y);
   if (!u.length || !w.length) return x.length === y.length;
-  const [s, l] = u.length <= w.length ? [u, w] : [w, u]; return s.every((q) => l.some((z) => far(q, z) < 0.42));
+  const [s, l] = u.length <= w.length ? [u, w] : [w, u]; return s.reduce((t, q) => t + Math.min(...l.map((z) => far(q, z))), 0) / s.length < 0.4;
 }
 function like(a, b) {
   const gap = Math.abs(a.t - b.t), h = (x) => A[x.id] && A[x.id].h, d = h(a) && h(b) ? ham(h(a), h(b)) : 64;
