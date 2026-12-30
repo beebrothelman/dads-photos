@@ -52,7 +52,7 @@ try:
     for p in ('READ_MEDIA_IMAGES', 'READ_EXTERNAL_STORAGE', 'ACCESS_MEDIA_LOCATION'): sh(f'shell pm grant {P} android.permission.{p}')
     time.sleep(1); sh(f'shell am start -W -n {P}/.MainActivity'); connect(); ev('start()'); shot('home')
     check('finds all the photos', ev('ALL.length') == 12, ev('JSON.stringify(ALL.map(p=>[p.name,yearOf(p),p.path]))'))
-    check('pages cannot reach the internet', ev("fetch('https://example.com/x.js',{mode:'no-cors'}).then(()=>false,()=>true)")); check('offers to update itself', ev("!!document.querySelector('[data-a=letupdate]')"))
+    check('pages cannot reach the internet', ev("new Promise(r=>{const i=new Image();i.onload=()=>r(false);i.onerror=()=>r(true);i.src='https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png'})")); check('offers to update itself', ev("!!document.querySelector('[data-a=letupdate]')"))
     check('reads dates Android lost', until("yearOf(ALL.find(p=>p.name==='k.jpg'))<2020&&yearOf(ALL.find(p=>p.name==='l.jpg'))<2025", 30)); tap('[data-a=clean]'); check('looks through the day', until("!!document.querySelector('.moment')", 180) is not None); shot('clean')
     say('moments', ev("JSON.stringify(moments(U.day).map(m=>m.map(p=>[p.name,p.id===keepOf(m)[0]?'KEEP':'',split(p).main.length+'+'+split(p).back.length,Math.round(A[p.id].s),faults(p,m).map(f=>f[2]).join('; ')])))"))
     say('faces', ev("JSON.stringify(dayShots(U.day).map(p=>[p.name,facesOf(p).map(f=>f.slice(3))]))"))
