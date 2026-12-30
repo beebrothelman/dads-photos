@@ -27,6 +27,9 @@ from his phone: fix it and ship a higher version.
   `@vladmandic/face-api` (MIT), fetched by `get-face-model.sh`.
 - What he adds (names, tags, years, stories) is in the app's private `mine.json`. When its shape changes, old files must still open:
   `fresh()` in `app.js` fills in what's missing.
+- Similar shots: `Same.java` counts matching spots between two photos taken within five minutes; 30 or more is the same view
+  (`ENOUGH` in `app.js`), and the people must be the same too. Change it only with `tests/same.py` passing.
+- Report a problem sends nothing by itself: it opens the phone's share list with the words and a picture of the screen.
 - OneDrive photos have ids below zero, made from their OneDrive id so they never change. A photo that's on the phone and in OneDrive shows
   once; `p.two` is the OneDrive one, and clearing the phone's clears that too unless he turned it off (`M.both`).
 - The Microsoft registration (`Cloud.CLIENT`) belongs to Jason's Microsoft account. The id is public by design; there is no secret.

@@ -13,6 +13,9 @@ t = lambda d, m=0, sec=0: now - datetime.timedelta(days=d) + datetime.timedelta(
 a = s(6)
 add(a.filter(ImageFilter.GaussianBlur(11)), 'DCIM/Camera/a1.jpg', t(1)); add(a, 'DCIM/Camera/a2.jpg', t(1, 0, 3)); add(a.crop((25, 15, 1580, 1240)), 'DCIM/Camera/a3.jpg', t(1, 0, 6))
 add(s(3), 'DCIM/Camera/b1.jpg', t(1, 30)); add(s(2), 'DCIM/Camera/c1.jpg', t(1, 60)); add(s(4), 'DCIM/Camera/c2.jpg', t(1, 60, 5))
+# The same thing twice, a minute and a half apart, from a step away: closer, tilted, brighter (Dad's two photos of one sign, Dec 30 2026).
+e = s(5); add(e, 'DCIM/Camera/e1.jpg', t(1, 45)); W, H = e.size
+add(e.transform((W, H), Image.QUAD, (W * .16, H * .10, W * .12, H * .88, W * .86, H * .93, W * .90, H * .05), Image.BICUBIC).point(lambda v: min(255, int(v * 1.1 + 6))), 'DCIM/Camera/e2.jpg', t(1, 46, 30))
 H, W = 900, 1280; b = np.zeros((H, W, 3)); y = np.arange(H)
 for i in y: b[i] = np.array([120, 175, 220]) * (1 - i / 2200) if i < 380 else ([50, 110, 140] if i < 470 else [214, 190, 150])
 n = np.array(Image.fromarray((np.random.default_rng(1).random((H // 3, W // 3)) * 255).astype('uint8')).resize((W, H), 3)).astype(float) - 128

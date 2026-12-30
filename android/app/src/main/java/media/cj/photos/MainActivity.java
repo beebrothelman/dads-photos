@@ -150,6 +150,7 @@ public class MainActivity extends Activity {
             if (!"ui".equals(p.get(0)) && p.get(1).startsWith("-")) return later(p);
             try {
                 switch (p.get(0)) {
+                    case "report": return ok("image/jpeg", new java.io.FileInputStream(Report.file(MainActivity.this)), false);
                     case "ui": {
                         String path = String.join("/", p);
                         return ok(type(path), getAssets().open(path), false);
@@ -300,6 +301,33 @@ public class MainActivity extends Activity {
                 public void away() { tell("away", null); }
             });
         }
+        @JavascriptInterface public String same() { return look.same(); }
+        @JavascriptInterface public void compare(String json) throws JSONException { look.compare(ids(json), o -> tell("same", o)); }
+
+        /** A picture of the screen as it is now, for a report. It stays here unless he sends it. */
+        @JavascriptInterface public void snap() {
+            runOnUiThread(() -> {
+                boolean ok = false;
+                try {
+                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(web.getWidth(), web.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas c = new android.graphics.Canvas(b);
+                    c.translate(-web.getScrollX(), -web.getScrollY());
+                    web.draw(c);
+                    try (FileOutputStream o = new FileOutputStream(Report.file(MainActivity.this))) { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, o); ok = true; }
+                } catch (Exception e) { Log.w("DadsPhotos", "snap", e); }
+                tell("snapped", ok);
+            });
+        }
+        /** Opens the phone's own share list with the report in it. He picks who gets it; nothing is sent by itself. */
+        @JavascriptInterface public void report(String words, boolean picture) {
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words).putExtra(Intent.EXTRA_SUBJECT, "Dad's Photos: a problem");
+            if (picture && Report.file(MainActivity.this).exists()) {
+                i.setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, Report.uri()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                i.setClipData(android.content.ClipData.newRawUri("", Report.uri()));
+            }
+            go(Intent.createChooser(i, "Send to Jason"), "Couldn't open your messages.");
+        }
+        @JavascriptInterface public String phone() { return Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE; }
         @JavascriptInterface public void saveFaces(String id, String json) { look.saveFaces(Long.parseLong(id), json); }
 
         /** Years, stories and names: what the person added. Written to a second file first, so a crash can't lose it. */

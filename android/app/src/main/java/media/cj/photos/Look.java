@@ -36,10 +36,10 @@ class Look extends SQLiteOpenHelper {
     private FaceDetector faces;
     private com.google.mlkit.vision.label.ImageLabeler topics;
 
-    Look(Context c, Pics p, Cloud o) { super(c, "look.db", null, 3); pics = p; cloud = o; }
+    Look(Context c, Pics p, Cloud o) { super(c, "look.db", null, 4); pics = p; cloud = o; }
 
-    @Override public void onCreate(SQLiteDatabase d) { d.execSQL("create table look(id integer primary key, v text, d text)"); onUpgrade(d, 1, 3); }
-    @Override public void onUpgrade(SQLiteDatabase d, int a, int b) { d.execSQL("create table if not exists taken(id integer primary key, t integer)"); if (a < 3) d.execSQL("delete from look"); }   // 3: photos also get topics, so look again
+    @Override public void onCreate(SQLiteDatabase d) { d.execSQL("create table look(id integer primary key, v text, d text)"); onUpgrade(d, 1, 4); }
+    @Override public void onUpgrade(SQLiteDatabase d, int a, int b) { d.execSQL("create table if not exists taken(id integer primary key, t integer)"); if (a < 3) d.execSQL("delete from look"); d.execSQL("create table if not exists same(a integer, b integer, n integer, primary key(a, b))"); }   // 3: photos also get topics, so look again
 
     String all() {
         JSONObject o = new JSONObject();
@@ -92,6 +92,44 @@ class Look extends SQLiteOpenHelper {
     }
 
     void stop() { run++; }
+
+    /* ---------- Two shots of the same thing ---------- */
+    interface Compared { void some(String json); }
+    private final ExecutorService worker3 = Executors.newSingleThreadExecutor();
+    private final android.util.LruCache<Long, Same.Spots> spots = new android.util.LruCache<>(60);
+
+    private Same.Spots spots(long id) throws java.io.IOException {
+        Same.Spots s = spots.get(id);
+        if (s != null) return s;
+        Bitmap b = pics.load(id, Same.SIDE);
+        int w = b.getWidth(), h = b.getHeight();
+        spots.put(id, s = Same.of(grey(b, new Rect(0, 0, w, h), w, h), w, h));
+        return s;
+    }
+
+    /** What's been compared so far: {"a:b": how many spots agree}. */
+    String same() {
+        JSONObject o = new JSONObject();
+        try (Cursor c = getReadableDatabase().rawQuery("select a, b, n from same", null)) { while (c.moveToNext()) try { o.put(c.getLong(0) + ":" + c.getLong(1), c.getInt(2)); } catch (JSONException ignored) { } }
+        return o.toString();
+    }
+
+    /** Compares pairs of photos, [a, b, a, b, ...], and tells the page every now and then. */
+    void compare(long[] p, Compared told) {
+        worker3.execute(() -> {
+            JSONObject o = new JSONObject();
+            long t = System.currentTimeMillis();
+            for (int i = 0; i + 1 < p.length; i += 2) {
+                int n;
+                boolean keep = true;
+                try { n = p[i] < 0 && !cloud.freeNetwork() ? -1 : Same.score(spots(p[i]), spots(p[i + 1])); } catch (Cloud.Away e) { n = -1; } catch (Throwable e) { n = 0; }
+                if (n < 0) { keep = false; n = 0; }                 // out of reach: ask again another day
+                if (keep) { ContentValues v = new ContentValues(); v.put("a", p[i]); v.put("b", p[i + 1]); v.put("n", n); getWritableDatabase().insertWithOnConflict("same", null, v, SQLiteDatabase.CONFLICT_REPLACE); }
+                try { o.put(p[i] + ":" + p[i + 1], n); } catch (JSONException ignored) { }
+                if (i + 3 >= p.length || System.currentTimeMillis() - t > 1500) { told.some(o.toString()); o = new JSONObject(); t = System.currentTimeMillis(); }
+            }
+        });
+    }
 
     /** A new call replaces the one that's running, so what's on screen always comes first. */
     void scan(long[] ids, Seen seen) {

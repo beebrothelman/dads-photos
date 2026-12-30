@@ -47,6 +47,7 @@ jobs:
         run: |
           pip install --quiet pillow numpy websocket-client
           python3 tests/make_photos.py samples photos
+          python3 tests/same.py samples "$RUNNER_TEMP/same"
           sudo apt-get install -y -qq ffmpeg >/dev/null
           ffmpeg -loglevel error -f lavfi -i "sine=frequency=330:duration=6" -c:a aac tests/song.m4a
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

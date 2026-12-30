@@ -25,6 +25,7 @@
         android:hardwareAccelerated="true"
         android:theme="@style/App">
         <receiver android:name=".Update$Done" android:exported="false" />
+        <provider android:name=".Report" android:authorities="${applicationId}.report" android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".Update$Job" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The face library's own usage reports to Google: without this it has nowhere to send them. -->
         <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
