@@ -14,6 +14,7 @@ jobs:
   app:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs: { shipped: "${{ steps.ship.outputs.shipped }}" }
     steps:
       - name: Make room (the virtual phone needs 8 GB)
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
@@ -78,10 +79,38 @@ jobs:
         if: always()
         with: { name: results, path: "out/*\n!out/shots/films", retention-days: 14 }
       - name: Publish, if this version is new
+        id: ship
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           V=$(cat VERSION); if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already out. Raise VERSION to ship."; exit 0; fi
+          OLD=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
           C=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}'); S=$(sha256sum out/dads-photos.apk | cut -d' ' -f1)
           printf '{"code": %s, "version": "%s", "apk": "dads-photos.apk", "sha256": "%s"}\n' "$C" "$V" "$S" > version.json; cat version.json
           gh release create "v$V" out/dads-photos.apk version.json --title "Dad's Photos $V" --notes "$(git log -1 --format=%B)" --latest
+          [ -n "$OLD" ] && echo "shipped=$OLD" >> "$GITHUB_OUTPUT" || true
+  # The real thing: the release before this one, as it is on his phone, has to find this one on GitHub and install it by itself.
+  live:
+    needs: app
+    if: needs.app.outputs.shipped != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the release before this one
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
+          curl -fsSL -o before.apk "https://github.com/${{ github.repository }}/releases/download/${{ needs.app.outputs.shipped }}/dads-photos.apk"; ls -la before.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          disk-size: 4096M
+          emulator-boot-timeout: 400
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: tests/live.sh

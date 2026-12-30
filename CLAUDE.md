@@ -15,7 +15,7 @@ reaches him without anyone looking. Be careful, keep words plain, and explain wh
 
 ## Shipping
 Raise `VERSION` (the last number for a fix), push to `main`. `.github/workflows/release.yml` builds, runs `tests/phone.py` and
-`tests/update.sh` on a virtual phone, and publishes only if everything passes (about 25 minutes). A bad release can't be taken back
+`tests/update.sh` on a virtual phone, and publishes only if everything passes (about 25 minutes). Then `tests/live.sh` checks that the release before it really updates itself from GitHub. A bad release can't be taken back
 from his phone: fix it and ship a higher version.
 
 ## Where things are

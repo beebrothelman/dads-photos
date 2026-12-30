@@ -69,7 +69,7 @@ final class Update {
                 if (code <= BuildConfig.VERSION_CODE) return false;
                 if (ready(c) == code) return true;
                 ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
-                if (cm.isActiveNetworkMetered()) return false;
+                if (cm.isActiveNetworkMetered()) { Log.i(TAG, "update " + code + " waits for Wi-Fi"); return false; }
                 File part = new File(c.getFilesDir(), "update.part");
                 MessageDigest d = MessageDigest.getInstance("SHA-256");
                 HttpURLConnection h = open(home + v.optString("apk", "dads-photos.apk"));
