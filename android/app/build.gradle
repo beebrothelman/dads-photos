@@ -1,0 +1,43 @@
+// Dad's Photos: works with the photos on the phone. It goes online only to update itself (Update.java).
+plugins { id "com.android.application" }
+
+def ver = file("../../VERSION").text.trim()
+def parts = ver.tokenize(".").collect { it as int }
+
+android {
+    lint { abortOnError false }
+    buildFeatures { buildConfig true }
+    namespace "media.cj.photos"
+    compileSdk 34
+    defaultConfig {
+        applicationId "media.cj.photos"
+        minSdk 30                       // Android 11: the first with a system trash for photos
+        targetSdk 34
+        versionCode parts[0] * 10000 + parts[1] * 100 + parts[2] + (project.findProperty("bump") ?: "0").toInteger()   // bump: only for the update test
+        buildConfigField "String", "HOME", "\"https://github.com/beebrothelman/dads-photos/releases/latest/download/\""
+        versionName ver
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+    }
+    // The app's own key, used for nothing else. It can never change: a phone only takes updates signed with the key it was first
+    // installed with. The build gets it from GitHub's secret DAD_PHOTO_APP_KEY; without it only a throwaway test build works.
+    def keyFile = System.getenv("APP_KEYSTORE")
+    if (keyFile) signingConfigs { app { storeFile file(keyFile); storePassword System.getenv("APP_KEY_PASS"); keyAlias "dadsphotos"; keyPassword System.getenv("APP_KEY_PASS") } }
+    buildTypes {
+        release { minifyEnabled false; if (keyFile) signingConfig signingConfigs.app }
+        debug {                          // the test build looks for updates on the build machine
+            if (keyFile) signingConfig signingConfigs.app
+            buildConfigField "String", "HOME", "\"http://10.0.2.2:8099/\""
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    packagingOptions { resources { excludes += ["META-INF/*.kotlin_module"] } }
+    androidResources { noCompress "bin" }
+}
+
+dependencies {
+    implementation "com.google.mlkit:face-detection:16.1.7"      // the bundled model: works with no internet
+    implementation "com.google.mlkit:image-labeling:17.0.9"      // what's in a photo (beach, food, dog), also bundled
+    implementation "androidx.media3:media3-transformer:1.4.1"
+    implementation "androidx.media3:media3-effect:1.4.1"
+    implementation "androidx.media3:media3-common:1.4.1"
+}

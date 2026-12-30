@@ -1,0 +1,6 @@
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/ui/face-api.js
+android/app/src/main/assets/ui/model/
+tests/song.m4a

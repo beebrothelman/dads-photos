@@ -1,0 +1,87 @@
+# Builds the app, tries it on a virtual phone, and only if every check passes publishes it. Phones that have the app then update
+# themselves from the newest release. To ship: change the app, raise VERSION, push to main.
+name: Test and release
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "tests/**", "VERSION", "get-face-model.sh", ".github/workflows/release.yml"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Make room (the virtual phone needs 8 GB)
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.7" }
+      - name: The app's signing key (a throwaway one for pull requests, which are never released)
+        env: { APP_KEY: "${{ secrets.DAD_PHOTO_APP_KEY }}" }
+        run: |
+          K="$RUNNER_TEMP/app.keystore"
+          if [ -n "$APP_KEY" ]; then
+            P=$(printf %s "$APP_KEY" | tr -d '\r\n ' | cut -d: -f1); printf %s "$APP_KEY" | tr -d '\r\n ' | cut -d: -f2- | base64 -d > "$K"
+          elif [ "${{ github.event_name }}" = pull_request ]; then
+            P=throwaway; keytool -genkeypair -storetype PKCS12 -keystore "$K" -alias dadsphotos -keyalg RSA -keysize 2048 -validity 30 -storepass $P -dname CN=Test
+          else echo "::error::The secret DAD_PHOTO_APP_KEY is missing"; exit 1; fi
+          echo "::add-mask::$P"; keytool -list -keystore "$K" -storepass "$P" -alias dadsphotos >/dev/null || { echo "::error::DAD_PHOTO_APP_KEY doesn't open. It should be password:base64"; exit 1; }
+          echo "APP_KEYSTORE=$K" >> "$GITHUB_ENV"; echo "APP_KEY_PASS=$P" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          mkdir -p out test-build; ./get-face-model.sh "$PWD/samples"
+          cd android; O=app/build/outputs/apk; set -o pipefail
+          gradle --no-daemon :app:assembleRelease :app:assembleDebug
+          cp $O/release/app-release.apk ../out/dads-photos.apk; cp $O/debug/app-debug.apk ../test-build/test.apk
+          gradle --no-daemon :app:assembleDebug -Pbump=1; cp $O/debug/app-debug.apk ../test-build/next.apk      # what it updates itself to
+          rm -f "$APP_KEYSTORE"
+          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" verify --print-certs ../out/dads-photos.apk | grep "SHA-256 digest"
+      - name: Test photos and a test song
+        run: |
+          pip install --quiet pillow numpy websocket-client
+          python3 tests/make_photos.py samples photos
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -loglevel error -f lavfi -i "sine=frequency=330:duration=6" -c:a aac tests/song.m4a
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Try it on a virtual phone
+        id: first
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with: &phone
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          disk-size: 4096M
+          emulator-boot-timeout: 400
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: tests/on-phone.sh
+      - name: Did everything pass?
+        id: check
+        run: tests/passed.sh && echo "ok=yes" >> "$GITHUB_OUTPUT" || true
+      - name: Once more (the virtual phone itself sometimes fails to start)
+        if: steps.check.outputs.ok != 'yes'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with: *phone
+      - name: Every check must pass
+        run: tests/passed.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: "out/*\n!out/shots/films", retention-days: 14 }
+      - name: Publish, if this version is new
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(cat VERSION); if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already out. Raise VERSION to ship."; exit 0; fi
+          C=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}'); S=$(sha256sum out/dads-photos.apk | cut -d' ' -f1)
+          printf '{"code": %s, "version": "%s", "apk": "dads-photos.apk", "sha256": "%s"}\n' "$C" "$V" "$S" > version.json; cat version.json
+          gh release create "v$V" out/dads-photos.apk version.json --title "Dad's Photos $V" --notes "$(git log -1 --format=%B)" --latest

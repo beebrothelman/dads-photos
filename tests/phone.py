@@ -1,0 +1,92 @@
+"""Drives the installed app on a virtual phone through its own pages and saves a picture of each step.  phone.py <shots dir>"""
+import base64, json, os, subprocess, sys, time, urllib.request
+import websocket
+out = sys.argv[1]; os.makedirs(out, exist_ok=True); P = 'media.cj.photos'; log = []; fails = []
+def sh(c, **k): return subprocess.run('adb ' + c, shell=True, capture_output=True, timeout=120, **k).stdout
+def say(*a): t = ' '.join(str(x) for x in a); print(t, flush=True); log.append(t)
+def check(name, ok, more=''): say('PASS' if ok else 'FAIL', name, more); ok or fails.append(name)
+n = 0
+def shot(name):
+    global n; time.sleep(1.2); open(f'{out}/{n:02d}-{name}.png', 'wb').write(sh('exec-out screencap -p')); n += 1
+def connect():
+    global ws
+    for _ in range(40):
+        try:
+            pid = sh(f'shell pidof {P}').decode().strip()
+            if not pid: say('reopening the app'); sh(f'shell am start -W -n {P}/.MainActivity'); time.sleep(5); pid = sh(f'shell pidof {P}').decode().strip()
+            subprocess.run(f'adb forward tcp:9333 localabstract:webview_devtools_remote_{pid}', shell=True, capture_output=True)
+            t = [x for x in json.load(urllib.request.urlopen('http://127.0.0.1:9333/json', timeout=5)) if 'photos.cj.local' in x['url']][0]
+            ws = websocket.create_connection(t['webSocketDebuggerUrl'], suppress_origin=True, timeout=240); send('Runtime.enable'); return
+        except Exception as e: last = e; time.sleep(2)
+    raise last
+i = 0
+def send(m, **p):
+    global i; i += 1; ws.send(json.dumps({'id': i, 'method': m, 'params': p}))
+    while True:
+        r = json.loads(ws.recv())
+        if r.get('method') == 'Runtime.exceptionThrown': d = r['params']['exceptionDetails']; say('PAGE ERROR', d.get('text'), d.get('exception', {}).get('description', '')[:400]); fails.append('page error')
+        if r.get('method') == 'Runtime.consoleAPICalled' and r['params']['type'] == 'error': say('console', json.dumps(r['params']['args'])[:400])
+        if r.get('id') == i: return r
+def ev(js):
+    try: r = send('Runtime.evaluate', expression=js, returnByValue=True, awaitPromise=True)['result']
+    except websocket.WebSocketConnectionClosedException: say('reconnecting'); time.sleep(6); connect(); r = send('Runtime.evaluate', expression=js, returnByValue=True, awaitPromise=True)['result']
+    if 'exceptionDetails' in r: say('JS', js[:80], r['exceptionDetails'].get('exception', {}).get('description', '')[:300]); return None
+    return r['result'].get('value')
+def tap(sel): ev(f'document.querySelector({json.dumps(sel)}).click()'); time.sleep(.6)
+def until(js, secs):
+    t = time.time()
+    while time.time() - t < secs:
+        if ev(js): return round(time.time() - t, 1) or 0.1
+        time.sleep(.5)
+    return None
+def allow():      # press the yes button on Android's own box
+    for _ in range(15):
+        sh('shell uiautomator dump /sdcard/u.xml'); x = sh('shell cat /sdcard/u.xml').decode(errors='ignore')
+        import re
+        for m in re.finditer(r'<node[^>]*?text="(Allow|Move|Allow all|Move to trash|MOVE TO TRASH|ALLOW)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
+            shot('android-asks'); a, b, c, d = map(int, m.groups()[1:]); sh(f'shell input tap {(a + c) // 2} {(b + d) // 2}'); return m.group(1)
+        time.sleep(1)
+    return None
+try:
+    sh(f'shell am start -W -n {P}/.MainActivity'); time.sleep(12); connect(); shot('first'); check('asks for photos first', ev("!!document.querySelector('.setup')"))
+    for p in ('READ_MEDIA_IMAGES', 'READ_EXTERNAL_STORAGE', 'ACCESS_MEDIA_LOCATION'): sh(f'shell pm grant {P} android.permission.{p}')
+    time.sleep(1); sh(f'shell am start -W -n {P}/.MainActivity'); connect(); ev('start()'); shot('home')
+    check('finds all the photos', ev('ALL.length') == 12, ev('JSON.stringify(ALL.map(p=>[p.name,yearOf(p),p.path]))'))
+    check('pages cannot reach the internet', ev("fetch('https://example.com/x.js',{mode:'no-cors'}).then(()=>false,()=>true)")); check('offers to update itself', ev("!!document.querySelector('[data-a=letupdate]')"))
+    check('reads dates Android lost', until("yearOf(ALL.find(p=>p.name==='k.jpg'))<2020&&yearOf(ALL.find(p=>p.name==='l.jpg'))<2025", 30)); tap('[data-a=clean]'); check('looks through the day', until("!!document.querySelector('.moment')", 180) is not None); shot('clean')
+    say('moments', ev("JSON.stringify(moments(U.day).map(m=>m.map(p=>[p.name,p.id===keepOf(m)[0]?'KEEP':'',split(p).main.length+'+'+split(p).back.length,Math.round(A[p.id].s),faults(p,m).map(f=>f[2]).join('; ')])))"))
+    say('faces', ev("JSON.stringify(dayShots(U.day).map(p=>[p.name,facesOf(p).map(f=>f.slice(3))]))"))
+    time.sleep(2); m = ev("moments(U.day).map(m=>[m.map(p=>p.name),keepOf(m).map(i=>BY.get(i).name)])"); check('groups the burst and drops the blurry one', m[0][0] == ['a1.jpg', 'a2.jpg', 'a3.jpg'] and m[0][1] != ['a1.jpg'], m); check('leaves different scenes alone', len(m) >= 4, len(m))
+    tap('.moment'); shot('moment'); tap('[data-a=clist]')
+    b = ev("(ALL.find(p=>p.name==='beach.jpg')||{}).id"); ev(f'openEraser({b})'); until('E&&E.full', 20); shot('erase'); painted = ev("(()=>{const m=$('em');return m.getContext('2d').getImageData(0,0,m.width,m.height).data.some(x=>x)})()"); check('marks who is behind', painted)
+    if not painted: ev("(()=>{const m=$('em'),g=m.getContext('2d');g.fillStyle='rgb(242,137,140)';g.fillRect(m.width*.13,m.height*.42,m.width*.075,m.height*.22)})()")
+    tap('[data-a=ego]'); check('removes them', until('E.done', 60)); shot('erased'); tap('[data-a=esave]'); check('saves a copy', until("!U.erase&&ALL.some(p=>/beach_clean/.test(p.name))", 120)); say('copy', ev("JSON.stringify(ALL.filter(p=>/beach/.test(p.name)))"))
+    before = ev('ALL.length'); tap('[data-a=cdone]'); api = int(sh('shell getprop ro.build.version.sdk')); say('box said', allow()); check('clears the rest', until("!!document.querySelector('.note')", 30), f"{before} -> {ev('ALL.length')}"); shot('cleaned')
+    if api >= 31: sh(f'shell appops set {P} MANAGE_MEDIA allow'); check('one-tap permission seen', ev('Phone.quick()'))
+    tap('[data-a=undo]'); api < 31 and allow(); check('undo brings them back', until(f'ALL.length==={before}', 120), ev('ALL.length'))
+    tap('.nav [data-r=people]'); ev('U.scan||ACT.scanall()'); check('finds and matches faces', until('!U.scan&&!U.faces&&!embedding&&QUEUE.length>0', 400)); shot('people'); say('groups', ev("JSON.stringify(QUEUE.map(q=>q.f.map(x=>x[1].name+':'+x[2])))"))
+    ev("nameFace(addPerson('Anna'));save();draw(true)"); shot('named'); tap('[data-a=person]'); shot('person'); check('a name finds photos', ev("ALL.filter(p=>who(p).includes('Anna')).length") >= 2)
+    ev("M.story[ALL.find(p=>p.name==='a2.jpg').id]='The night we all met again, and nobody wanted to go home.';save()")
+    tap('.nav [data-r=timeline]'); shot('timeline'); ev("ACT.dec({d:'none'});draw()"); shot('nodate'); check('undated scans wait for a year', ev("ALL.filter(p=>!yearOf(p)).length") == 2)
+    ev("ACT.tsel({id:ALL.find(p=>!yearOf(p)).id});ACT.tset();draw(true)"); shot('dated'); tap('.nav [data-r=organize]'); tap('[data-d=copies]'); time.sleep(3); shot('copies'); check('finds the duplicate', ev('copies().extra.length') == 1, ev('copies().extra.map(p=>p.path+p.name)'))
+    ev("U.tab='all';U.sel=[ALL.find(p=>p.name==='b1.jpg').id];U.picking=true;draw(true)"); shot('move'); ev("void moveTo(U.sel,'Beach days').then(()=>{U.sel=[];draw(true)})"); api < 31 and allow(); check('moves to a new folder', until("ALL.some(p=>p.name==='b1.jpg'&&p.path==='Pictures/Beach days/')", 60)); shot('moved'); check('really on disk', b'b1.jpg' in sh('shell ls "/sdcard/Pictures/Beach\\ days"'))
+    ev("void clear([ALL.find(p=>/copy/.test(p.name)).id]).then(()=>{U.tab='gone';draw(true)})"); api < 31 and allow(); check('recently deleted shows it', until("U.tab==='gone'&&Object.keys(M.gone).length===1", 60)); shot('gone')
+    ev("U.list=ALL;ACT.open({id:ALL.find(p=>p.name==='a2.jpg').id});draw()"); shot('photo'); sh('shell input keyevent 4'); time.sleep(1); check('back button closes the photo', ev('U.open===null'))
+    ev("U.vid.kind='person'"); tap('.nav [data-r=people]'); tap('[data-a=person]')
+    ev("U.person='';draw()"); total = ev('RAW.length'); them = ev("QUEUE[0].f.map(x=>x[1].id)"); ev("go('people');draw()"); tap('[data-a=hideface]'); shot('hidden-person'); until('!U.scan&&!U.faces&&!embedding', 120)
+    check('a hidden person is gone everywhere', ev(f"{json.dumps(them)}.every(i=>!ALL.some(p=>p.id===i))&&ALL.every(p=>!inIt(p).some(hidden))&&!onThisDay().some(isHid)"), [ev('ALL.length'), 'of', total]); check('hiding deletes nothing', ev('RAW.length') == total)
+    tap('[data-a=hidtab]'); shot('hidden-list'); check('hidden list shows them', ev("document.querySelectorAll('.grid .tile').length") >= len(them)); tap('[data-a=unhide]'); check('show again works', until(f'ALL.length==={total}', 20)); ev("go('people');draw()"); tap('[data-a=person]')
+    sh(f'push {os.path.dirname(os.path.abspath(__file__))}/song.m4a /data/local/tmp/song.m4a'); sh(f'shell "run-as {P} cp /data/local/tmp/song.m4a files/song.m4a"'); ev(f"M.song={{uri:'file:///data/data/{P}/files/song.m4a',name:'Test song'}};save()")
+    tap('[data-a=vidfor]'); shot('video'); tap('[data-a=play]'); shot('slideshow'); check('music plays', b'state:started' in sh('shell dumpsys audio') ); tap('[data-a=pshut]'); tap('[data-a=film]'); shot('filming'); t = until('U.film&&(U.film.done||U.film.sorry)', 420); check('makes a video', ev('!!(U.film&&U.film.done)'), [t, ev('JSON.stringify(U.film)')]); shot('filmed')
+    sh(f'pull "/sdcard/Movies/Dads Photos" {out}/films')
+    say('topics', ev("JSON.stringify(RAW.map(p=>[p.name,(A[p.id]||{}).l]))")); check('knows what photos are of', ev("RAW.filter(p=>A[p.id]&&A[p.id].l&&A[p.id].l.length).length") >= 5)
+    ev("go('home');draw()"); mx = ev("mixes().map(m=>[m.title,m.sub,m.pool.length])"); check('remixes appear by themselves', bool(mx), mx); ev("document.querySelector('.mix').scrollIntoView({block:'center'})"); shot('remixes'); ev("playMix(mixes().length-1)"); time.sleep(4); shot('remix-a'); time.sleep(3); shot('remix-b'); check('a remix plays', until("Remix.on&&Remix.state().i>=1", 60), ev('Remix.state()'))
+    sh('shell input keyevent 4'); check('back closes the remix', until('!Remix.on', 15)); check('nothing hidden or repeated in it', ev("mixes().every(m=>m.shots.every(p=>!isHid(BY.get(p.id)))&&new Set(m.shots.map(p=>p.id)).size===m.shots.length)"))
+    say('tags', ev('JSON.stringify(tagCounts())')); check('photos get tags by themselves', ev("tagsOf(ALL.find(p=>p.name==='beach.jpg')).includes('Beach')")); check('no snow on the beach', not ev("ALL.some(p=>tagsOf(p).includes('Snow'))")); check('a tag can be searched', ev("find('beach').some(p=>p.name==='beach.jpg')"))
+    ev("U.film=null;go('home');draw()"); shot('home-tags'); ev("setTag([ALL[0].id,ALL[1].id],newTag('Oaxaca trip'),true)"); check('own tags stick', ev("ALL.filter(p=>tagsOf(p).includes('Oaxaca trip')).length") == 2 and ev("JSON.parse(Phone.mineRead()).tags.includes('Oaxaca trip')"))
+    ev("M.big={};U.keep={};save();go('big');draw()"); shot('big'); bg = ev("bigPage().out.map(p=>p.name)"); check('the big clean-up finds the extra shots', 'a1.jpg' in bg and not {'b1.jpg', 'c1.jpg', 'c2.jpg'} & set(bg), bg); nb = ev('RAW.length'); tap('[data-a=bdone]'); api < 31 and allow()
+    check('it clears only that page', until(f'RAW.length==={nb - len(bg)}', 90), ev('RAW.length')); shot('big-done'); tap('[data-a=undo]'); api < 31 and allow(); check('and puts it back', until(f'RAW.length==={nb}', 120)); check('every photo was looked at', until('combed()===RAW.length', 120))
+    sh(f'shell am force-stop {P}'); sh(f'shell am start -W -n {P}/.MainActivity'); connect(); time.sleep(2); check('remembers after a restart', ev("M.names.includes('Anna')&&Object.keys(M.story).length>=1&&Object.keys(A).length>=11")); shot('restart')
+except Exception as e:
+    import traceback; say('STOPPED', traceback.format_exc()); fails.append('stopped'); shot('stopped')
+say('FAILED: ' + ', '.join(fails) if fails else 'ALL PASSED'); open(f'{out}/result.txt', 'w').write('\n'.join(log))
