@@ -19,8 +19,8 @@ said = ev("(()=>{document.querySelector('#upd [data-a=updatenow]').click();const
 said = said or ev("JSON.parse(Phone.update()).going"); print('going', said)
 for _ in range(30):
     sh('shell uiautomator dump /sdcard/u.xml'); x = sh('shell cat /sdcard/u.xml')
-    m = next((m for m in re.finditer(r'<node[^>]*>', x) if 'resource-id="android:id/button1"' in m.group(0) and 'packageinstaller' in m.group(0)), None)
-    if m:
+    m = next((m for m in re.finditer(r'<node[^>]*>', x) if re.search(r' text="update"', m.group(0), re.I) and 'media.cj.photos' not in m.group(0)), None)
+    if m and 'want to update' in x:
         a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', m.group(0)).groups()); print('Android asks:', re.search(r' text="([^"]*)"', m.group(0)).group(1))
         subprocess.run('adb exec-out screencap -p > out/shots/98-android-asks-update.png', shell=True); sh(f'shell input tap {(a + c) // 2} {(b + d) // 2}'); sys.exit(0 if said else 1)
     time.sleep(1)
