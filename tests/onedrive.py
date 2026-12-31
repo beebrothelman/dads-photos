@@ -39,6 +39,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/test/set': off.update({k: v == '1' for k, v in q.items() if k in off}); keys['access'] = keys['access'] if q.get('expire') != '1' else 'gone'; return s.out(200, {})
         # And a pretend C&J Media, for Report a problem.
         if p == '/api/photos/pair': f = json.loads(body); log.append('PAIR ' + json.dumps(f)); return s.out(200, {'key': 'desk-key'}) if f['code'] == 'abcdefghjk' and not desk['key'] and not desk.update(key='desk-key') else s.out(404, {'detail': 'That link has been used or is too old. Ask Jason for a new one.'})
+        if p == '/api/photos/notes': log.append('NOTES ' + json.dumps(json.loads(body))); return s.out(200, {'ok': True}) if s.headers.get('x-photos-key') == desk['key'] else s.out(404, {'detail': 'Not Found'})
         if p.startswith('/api/photos/bugs'):
             if off['down']: s.close_connection = True; s.connection.close(); return
             if s.headers.get('x-photos-key') != desk['key'] or not desk['key']: return s.out(404, {'detail': 'Not Found'})

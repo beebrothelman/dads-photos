@@ -61,13 +61,13 @@ final class Desk {
         } catch (Said e) { return e.getMessage(); } catch (IOException | JSONException e) { Log.i("DadsPhotos", "desk: " + e); return "No connection. Try again in a moment."; }
     }
 
-    /** Sends to Jason's C&J Media: "" for the list, "add" with a report, or "b12" with an answer to its question. */
+    /** Sends to Jason's C&J Media: "" for the list, "add" with a report, "notes" with what he changed in clean-ups, or "b12" with an answer to its question. */
     JSONObject ask(String what, JSONObject body) throws IOException {
         JSONObject k = kept();
         if (k.optString("key").isEmpty()) throw new Said(404, "Not connected");
         String at = k.optString("to") + "/api/photos/bugs";
-        try { return call(what.isEmpty() ? "GET" : "POST", what.isEmpty() || what.equals("add") ? at : at + "/" + Uri.encode(what) + "/answer", k.optString("key"), body); }
-        catch (Said e) { if (e.code == 404 && !what.startsWith("b")) file().delete(); throw e; }          // Jason ended this phone's link
+        try { return call(what.isEmpty() ? "GET" : "POST", what.isEmpty() || what.equals("add") ? at : what.equals("notes") ? k.optString("to") + "/api/photos/notes" : at + "/" + Uri.encode(what) + "/answer", k.optString("key"), body); }
+        catch (Said e) { if (e.code == 404 && !what.startsWith("b") && !what.equals("notes")) file().delete(); throw e; }          // Jason ended this phone's link
     }
 
     static class Said extends IOException { final int code; Said(int c, String s) { super(s); code = c; } }
