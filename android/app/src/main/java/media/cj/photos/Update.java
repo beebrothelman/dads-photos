@@ -115,9 +115,11 @@ final class Update {
                 if (code <= BuildConfig.VERSION_CODE) { part.delete(); now("none"); return false; }
                 if (prefs(c).getInt("want", 0) != code) prefs(c).edit().putInt("want", code).putLong("since", System.currentTimeMillis()).putString("next", v.optString("version")).putBoolean("full", false).commit();
                 if (ready(c) == code) { now(""); return true; }
+                String sha = v.getString("sha256");
+                if (sha.equals(prefs(c).getString("bad", "")) && System.currentTimeMillis() - prefs(c).getLong("badat", 0) < 20 * 3600_000L && !state.equals("look")) { now("bad"); return false; }
                 soon(c);
                 download(c, home + v.optString("apk", "dads-photos.apk"), part, anyNetwork);
-                if (!sha(part).equalsIgnoreCase(v.getString("sha256"))) { part.delete(); Log.w(TAG, "update: the download didn't match"); now("bad"); return false; }
+                if (!sha(part).equalsIgnoreCase(sha)) { part.delete(); prefs(c).edit().putString("bad", sha).putLong("badat", System.currentTimeMillis()).commit(); Log.w(TAG, "update: the download didn't match"); now("bad"); return false; }
                 file(c).delete();
                 if (!part.renameTo(file(c))) { now("retry"); return false; }
                 confirm = null;

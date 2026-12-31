@@ -18,7 +18,7 @@ adb shell input keyevent 3; for i in $(seq 1 30); do [ "$(V)" = "$B" ] && break;
 [ "$(adb shell run-as $P md5sum files/mine.json)" = "$BEFORE" ] && echo "PASS names, tags and stories kept" || echo "FAIL data changed"
 
 # Back to the older one. He opens the app for a moment, closes it, and Android ends it. It has to arrive without the app being opened again.
-adb install -r -d test-build/test.apk; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; echo "back to $(V)"; adb logcat -c; count >/dev/null; open
+adb install -r -d test-build/test.apk; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell run-as $P rm -f files/update.apk; echo "back to $(V)"; adb logcat -c; count >/dev/null; open
 for i in $(seq 1 40); do H=$(half); [ "${H:-0}" -gt 4000000 ] && break; sleep 1; done
 adb shell input keyevent 3; sleep 1; adb shell am kill $P; sleep 1; [ -z "$(adb shell pidof $P)" ] || adb shell run-as $P kill -9 "$(adb shell pidof $P)"; sleep 2; echo "ended with $(half) bytes, version $(V), process '$(adb shell pidof $P)'"
 adb shell dumpsys jobscheduler $P | grep -E "^ +JOB #" | head -5
