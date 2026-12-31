@@ -33,7 +33,8 @@ from his phone: fix it and ship a higher version.
   time, seconds apart, fingerprint difference / spots, subject.
 - Which one is kept: `score()` in `app.js`, out of 100. Sharpness and light are measured, faces come from ML Kit, and Picture is a model
   trained on people's ratings. Models and where they came from: `assets/models/README.md`.
-- The clean-up is one page: everything to clear first, everything that stays below (`walls()`), and a photo up close (`closer()`). Every
+- The clean-up is one page: everything to clear first, everything that stays below (`walls()`). A tap opens a photo full
+  screen (`full()`, with zoom and swipe) to keep or clear it, and Compare shows the ones like it (`closer()`). Every
   photo that will be cleared must be on the page. Keep it this simple; Jason asked for less on it (Dec 31 2026).
 - What he changes there is noted once he has cleaned up, with his reason if he gave one (`noteChoices()`). `learned()` works out small,
   capped nudges to the weights and to how alike is alike. Notes hold scores and his words, never which photo. They go to C&J Media too:
