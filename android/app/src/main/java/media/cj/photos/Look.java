@@ -149,8 +149,13 @@ class Look extends SQLiteOpenHelper {
                 boolean keep = true;
                 try {
                     if ((p[i] < 0 || p[i + 1] < 0) && !cloud.freeNetwork()) keep = false;            // out of reach: ask again another day
-                    else { c = Judge.alike(subject(p[i], q), subject(p[i + 1], q)); n = c < 45 ? 0 : Same.score(spots(p[i]), spots(p[i + 1])); }      // nothing in common: no need to look for spots
-                } catch (Cloud.Away e) { keep = false; } catch (Throwable e) { android.util.Log.w("DadsPhotos", "compare", e); }
+                    else {
+                        try { c = Judge.alike(subject(p[i], q), subject(p[i + 1], q)); }
+                        catch (Cloud.Away e) { throw e; }
+                        catch (Throwable e) { android.util.Log.w("DadsPhotos", "judge", e); keep = false; }           // go by the spots for now, and ask again next time
+                        n = keep && c < 45 ? 0 : Same.score(spots(p[i]), spots(p[i + 1]));      // nothing in common: no need to look for spots
+                    }
+                } catch (Throwable e) { android.util.Log.i("DadsPhotos", "compare: " + e); keep = false; }
                 if (keep) { ContentValues v = new ContentValues(); v.put("a", p[i]); v.put("b", p[i + 1]); v.put("n", n); v.put("c", c); getWritableDatabase().insertWithOnConflict("pair", null, v, SQLiteDatabase.CONFLICT_REPLACE); }
                 try { o.put(p[i] + ":" + p[i + 1], new JSONArray().put(n).put(c)); } catch (JSONException ignored) { }
                 if (i + 3 >= p.length || System.currentTimeMillis() - t > 1500) {
