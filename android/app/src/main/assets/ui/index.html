@@ -6,7 +6,7 @@
 <title>Dad's Photos</title>
 <style>
 /* One dark world borrowed from C&J Media's midnight theme: a left rail on wide screens, a bottom bar on phones. */
-:root{--bg:#0C1322;--card:#111A2C;--card2:#16213A;--well:#0F182B;--line:#22304B;--line2:#2D3D5C;--fg:#F3EBDC;--fg2:#CEC5B3;--mute:#9CA5B8;--accent:#D6A84E;--accent2:#F0CC84;--on:#1B1206;--crit:#F2898C;
+:root{--bg:#0C1322;--card:#111A2C;--card2:#16213A;--well:#0F182B;--line:#22304B;--line2:#2D3D5C;--fg:#F3EBDC;--fg2:#CEC5B3;--mute:#9CA5B8;--accent:#D6A84E;--accent2:#F0CC84;--on:#1B1206;--crit:#F2898C;--del:#E5686C;--ondel:#1F0506;
 --display:'Big Shoulders Display','Arial Narrow',sans-serif;--sans:'Hanken Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;color-scheme:dark}
 @font-face{font-family:'Big Shoulders Display';font-weight:700;src:url(fonts/bsd-700.woff2) format('woff2');font-display:swap}
 @font-face{font-family:'Hanken Grotesk';font-weight:400;src:url(fonts/hg-400.woff2) format('woff2');font-display:swap}
@@ -22,9 +22,19 @@ img{max-width:100%;display:block}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-.full{position:fixed;inset:0;z-index:6;background:#050912;display:flex;flex-direction:column}.fbar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;color:var(--fg2)}.fpic{flex:1;min-height:0;overflow:hidden;touch-action:none;position:relative}.fpic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}.fbot{padding:12px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;background:#0C1322;z-index:1}.fbot p{margin:0}.fbot .k{color:var(--accent2)}.fbot .c{color:var(--crit)}.fbot>.row{flex-wrap:nowrap}.fbot .field .row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fbot .field .pill{flex:none}button.shot{padding:0;width:100%}
-.wall{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.wall .cap{font-size:14px;line-height:1.25}.clearing .ph{outline:2px solid var(--crit);outline-offset:-2px;border-radius:12px}details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--accent2);font-weight:600}details[open] summary{margin-bottom:8px}
-.marks{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}.marks b{font-size:26px;flex:1 0 100%}.marks small{font-size:15px;font-weight:400;color:var(--fg2)}.marks span{display:flex;align-items:center;gap:8px;flex:1 1 40%}.marks i{font-style:normal;font-size:15px;color:var(--fg2);width:58px}.marks u{flex:1;height:8px;border-radius:4px;text-decoration:none;background:linear-gradient(90deg,var(--accent) var(--v),var(--line2) var(--v))}.cap b{color:var(--fg)}
+.full{position:fixed;inset:0;z-index:6;background:#050912;display:flex;flex-direction:column}.fbar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;color:var(--fg2)}.fpic{flex:1;min-height:0;overflow:hidden;touch-action:none;position:relative}.fpic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}.fbot{padding:12px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;background:#0C1322;z-index:1}.fbot p{margin:0}.fbot>.row{flex-wrap:nowrap}.fbot .field .row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fbot .field .pill{flex:none}button.shot{padding:0;width:100%}
+.wall{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.wall .cap{font-size:14px;line-height:1.25}.wall .cap{color:var(--fg2)}
+/* Goes or stays: a red bin or a tick, the same everywhere in the clean-up. */
+.mk{position:absolute;right:6px;top:6px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--del);color:var(--ondel)}.mk.k{background:rgba(5,9,18,.78);color:var(--accent2)}.mk svg{width:18px;height:18px}
+.clearing .ph img{opacity:.62}
+.btn.del{background:var(--del);border-color:var(--del);color:var(--ondel)}.btn.wide{width:100%;min-height:56px;font-size:19px}
+.dock.solid{bottom:-28px;margin:auto -16px 0;padding:14px 16px 16px;background:var(--bg);border-top:1px solid var(--line);z-index:1}.dock.solid p{font-size:15px;color:var(--fg2);text-align:center}
+.days{display:flex;align-items:center;gap:12px}.days h2{flex:1;text-align:center;font-size:26px}.days .back{width:48px;min-height:48px;padding:0;justify-content:center;flex:none}.days .back:last-child svg,.fgo.r svg{transform:scaleX(-1)}.back svg{width:22px;height:22px}.back:disabled{opacity:.35}
+.fmid{flex:1;min-height:0;position:relative;display:flex}.fgo{position:absolute;left:8px;top:50%;margin-top:-26px;width:52px;height:52px;border-radius:50%;background:rgba(5,9,18,.72);display:grid;place-items:center;z-index:1}.fgo.r{left:auto;right:8px}.fgo svg{width:26px;height:26px}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pick .btn{min-height:58px;font-size:19px;padding:0 10px}
+.strip{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:3px;margin:-3px}.strip button{position:relative;flex:none;width:68px;height:68px;border-radius:10px;overflow:hidden}.strip img{width:100%;height:100%;object-fit:cover}.strip [aria-current]{outline:3px solid var(--fg);outline-offset:-1px}.strip .mk{right:3px;top:3px;width:24px;height:24px}.strip .mk svg{width:14px;height:14px}
+details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--accent2);font-weight:600}details[open] summary{margin-bottom:8px}
+.cap b{color:var(--fg)}
 </style>
 </head>
 <body>

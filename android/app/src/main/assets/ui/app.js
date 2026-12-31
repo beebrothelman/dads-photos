@@ -7,7 +7,7 @@ const and = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and
 const svg = (d, fill) => `<svg viewBox="0 0 24 24" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"'} width="22" height="22" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
   search: svg('M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4'), play: svg('M7 4l13 8-13 8z', 1), pause: svg('M6 4h4v16H6zM14 4h4v16h-4z', 1),
-  prev: svg('M19 5L9 12l10 7zM5 5h3v14H5z', 1), next: svg('M5 5l10 7-10 7zM16 5h3v14h-3z', 1), back: svg('M15 5l-7 7 7 7'), check: svg('M5 13l5 5 9-11'),
+  prev: svg('M19 5L9 12l10 7zM5 5h3v14H5z', 1), next: svg('M5 5l10 7-10 7zM16 5h3v14h-3z', 1), back: svg('M15 5l-7 7 7 7'), bin: svg('M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5'), check: svg('M5 13l5 5 9-11'),
   mic: svg('M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3'), note: svg('M9 18V6l11-2v12M9 18a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0zM20 16a2.500 2.500 0 11-5 0 2.500 2.500 0 015 0z')
 };
 const CARES = [['eyes', 'Eyes open'], ['look', 'Looking at the camera'], ['smile', 'Smiling'], ['behind', 'No one behind']];
@@ -200,7 +200,6 @@ function lost(p, m) {
   const w = best(m), had = faults(w, m).map((x) => x[2]), f = faults(p, m).filter((x) => !had.includes(x[2])); if (f.length) return f[0][2]; const a = score(p, m), b = score(w, m), k = Object.keys(a.w).sort((x, y) => a.w[y] * (b.o[y] - a.o[y]) - a.w[x] * (b.o[x] - a.o[x]))[0];
   return b.raw - a.raw < 1.5 ? 'Nearly as good' : { Sharp: 'Less sharp', Light: 'Poorer light', Picture: 'Weaker picture', People: 'People less good' }[k];
 }
-const marks = (p, m) => { const s = score(p, m); return `<div class="marks"><b>${s.t}<small> of 100</small></b>${Object.keys(s.w).map((k) => `<span><i>${k}</i><u style="--v:${Math.round(s.o[k] * 100)}%"></u></span>`).join('')}</div>`; };
 // What stays: his choice, or the best of what he hasn't removed. Nothing at all, if he removed them all himself.
 const keepOf = (m) => { const left = m.filter((p) => U.rm[p.id] === undefined); if (!left.length) return []; const k = U.keep[m[0].id], s = k && k.filter((id) => left.some((p) => p.id === id)); return s && s.length ? s : [best(m, left).id]; };
 
@@ -243,7 +242,7 @@ async function sendNotes() {
 }
 function whyBox(p, m) {
   const w = U.rm[p.id]; if (w === undefined) return '';
-  return `<div class="field"><b>Why? <span style="font-weight:400;color:var(--fg2)">Only if you like. It helps me choose better.</span></b><div class="row">${WHY.filter((x) => x[0] !== 'other' || m.length > 1).filter((x) => x[0] !== 'face' || facesOf(p).length).map((x) => `<button class="pill" data-a="why" data-id="${p.id}" data-d="${x[0]}" aria-pressed="${w === x[0]}">${x[1]}</button>`).join('')}</div>${w === 'else' ? `<label class="sr" for="wsay">In your words</label><input id="wsay" data-id="${p.id}" autocomplete="off" maxlength="200" placeholder="In your words" value="${esc(U.say[p.id] || '')}">` : ''}</div>`;
+  return `<div class="field"><b>Why? <span style="font-weight:400;color:var(--fg2)">You can skip this. It helps me choose better.</span></b><div class="row">${WHY.filter((x) => x[0] !== 'other' || m.length > 1).filter((x) => x[0] !== 'face' || facesOf(p).length).map((x) => `<button class="pill" data-a="why" data-id="${p.id}" data-d="${x[0]}" aria-pressed="${w === x[0]}">${x[1]}</button>`).join('')}</div>${w === 'else' ? `<label class="sr" for="wsay">In your words</label><input id="wsay" data-id="${p.id}" autocomplete="off" maxlength="200" placeholder="In your words" value="${esc(U.say[p.id] || '')}">` : ''}</div>`;
 }
 function learnedLine() {
   const n = M.notes.length; if (!n) return ''; const w = learned().w, up = Object.keys(w).filter((k) => w[k] > 1.12).sort((a, b) => w[b] - w[a])[0], off = learned().off, say = { Sharp: 'Sharp photos', Light: 'Good light', Picture: 'Well-framed photos', People: 'How people look' };
@@ -366,17 +365,16 @@ const mb = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n < 1e6 ? 'under 1 MB
 const goes = (k, p) => U.bsel[p.id] === undefined ? k === 'copies' : U.bsel[p.id];
 function bigPage() { const k = U.big, l = bigList(k), page = l.slice(0, PER[k]), all = page.flat(), out = k === 'alike' ? page.flatMap((m) => { const kk = keepOf(m); return m.filter((p) => !kk.includes(p.id)); }) : page.filter((p) => goes(k, p)); return { k, l, page, all, out }; }
 function big() {
-  const n = { alike: 0, copies: 0, blur: 0, shots: 0 }; Object.keys(n).forEach((k) => { n[k] = bigList(k).length; });
+  const n = { alike: 0, copies: 0, blur: 0, shots: 0 }; Object.keys(n).forEach((k) => { n[k] = k === 'alike' ? bigList(k).reduce((t, m) => t + m.length - 1, 0) : bigList(k).length; });
   if (!n[U.big]) { const f = Object.keys(n).find((k) => n[k]); if (f) U.big = f; }
-  if (U.moment !== null && U.big === 'alike') { const m = alike().find((x) => x[0].id === U.moment); if (m) return closer(m); U.moment = null; }
-  const { k, page, out, all } = U.shown = bigPage(), done = M.cleared ? `<p>${count(M.cleared, 'photo')} cleared so far, ${mb(M.freed)}.</p>` : '';
-  const say = { alike: 'Extra shots of the same thing. Tap any photo to look closer or change it.', copies: 'These are exact copies, and one of each stays. Tap any you want to keep.', blur: 'Tap the ones to clear. The rest stay.', shots: 'Tap the ones to clear. The rest stay.' }[k];
-  const body = !page.length ? `<div class="empty">${combed() < RAW.length ? 'Nothing to clear yet. More will show up as I go.' : 'All done. Your photos are tidy.'}</div>` : k === 'alike' ? walls(page, out, all.filter((p) => !out.includes(p))) : `<div class="grid">${page.map((p) => tile(p, { a: 'bsel', sel: goes(k, p), cap: (goes(k, p) ? 'Clear' + (k === 'copies' ? ' from ' + p.folder : '') : line(p)) })).join('')}</div>${k === 'shots' || k === 'blur' ? '<div class="row"><button class="btn sm" data-a="bpage">Select all of these</button></div>' : ''}`;
-  return `${head('The big clean-up', ['go', 'home', 'Home'])}${done}${combBar()}${pills(Object.keys(BIG).map((x) => [x, BIG[x] + ' · ' + n[x].toLocaleString()]), k, 'btab')}${page.length ? `<p>${say}</p>` : ''}${body}<div class="dock">${note()}${page.length ? `<div class="bar"><b>${out.length ? 'Clear ' + out.length + ', ' + mb(out.reduce((t, p) => t + p.size, 0)) : 'Keep all of these'}${alsoOD(out)}</b><button class="btn pri" data-a="bdone"${U.busy ? ' disabled' : ''}>${out.length ? 'Clear and go on' : 'Next'}</button></div>` : ''}</div>${quick()}`;
+  const { k, l, page, out, all } = U.shown = bigPage(), keep = all.filter((p) => !out.includes(p)), some = Object.keys(BIG).filter((x) => n[x]), more = l.length > page.length || some.length > 1, single = k === 'blur' || k === 'shots';
+  const say = { alike: '', copies: 'These are exact copies. One of each stays.', blur: 'These look blurry.', shots: 'These are pictures of your screen.' }[k];
+  const body = !page.length ? `<div class="empty">${combed() < RAW.length ? 'Nothing to delete yet. More will show up as I go.' : 'All done. Your photos are tidy.'}</div>` : `<p>${say ? say + ' ' : ''}${guide(out, single)}</p>${single ? `<div class="row"><button class="btn sm" data-a="bpage" data-d="${keep.length ? 1 : 0}">${keep.length ? `Mark all ${page.length} to delete` : 'Keep them all'}</button></div>` : ''}${walls(k === 'alike' ? page : page.map((p) => [p]), out, keep)}`;
+  return `${head('Clean up everything', ['go', 'home', 'Home'])}${M.cleared ? `<p>${count(M.cleared, 'photo')} deleted so far, ${mb(M.freed)} freed.</p>` : ''}${combBar()}${some.length > 1 ? pills(some.map((x) => [x, BIG[x] + ' · ' + n[x].toLocaleString()]), k, 'btab') : ''}${body}${quick()}${page.length ? goBar(out, keep, 'bdone', more ? 'Keep these, show the next' : 'Keep these') : `<div class="dock">${note()}</div>`}`;
 }
 function bigCard() {
   if (ALL.length < 20 && !U.bigTest) return ''; const m = alike(), n = m.reduce((t, x) => t + x.length - 1, 0) + bigList('copies').length; if (!n && !M.cleared && combed() < RAW.length) return ''; if (!n) return '';
-  return `<section class="today"><div class="fan">${m.slice(0, 3).map((x) => `<img src="/t/${x[0].id}" alt="">`).join('')}</div><div><h2>The big clean-up</h2><p>${count(n, 'photo')} across your phone${cloud().on ? ' and OneDrive' : ''} ${n === 1 ? 'looks like an extra' : 'look like extras'}. Do a few at a time, or all at once.</p></div><button class="btn pri" data-a="go" data-r="big">${M.cleared ? 'Carry on' : 'Start'}</button></section>`;
+  return `<section class="today"><div class="fan">${m.slice(0, 3).map((x) => `<img src="/t/${x[0].id}" alt="">`).join('')}</div><div><h2>Clean up everything</h2><p>${count(n, 'photo')} across your phone${cloud().on ? ' and OneDrive' : ''} ${n === 1 ? 'looks like an extra' : 'look like extras'}. You go through them a few at a time.</p></div><button class="btn pri" data-a="go" data-r="big">${M.cleared ? 'Carry on' : 'Start'}</button></section>`;
 }
 
 /* ---------- Pieces ---------- */
@@ -395,7 +393,7 @@ const bar = (d, t, what) => `<div class="sec"><p>${what} ${d.toLocaleString()} o
 const pills = (list, cur, act) => `<div class="pills">${list.map((x) => `<button class="pill" data-a="${act}" data-d="${esc(x[0])}" aria-pressed="${x[0] === cur}">${esc(x[1])}</button>`).join('')}</div>`;
 const folders = () => { const m = new Map(); ALL.forEach((p) => { if (!m.has(p.path)) m.set(p.path, { name: p.folder, path: p.path, n: 0, p }); m.get(p.path).n++; }); return [...m.values()].sort((a, b) => b.n - a.n); };
 const songRow = () => `<div class="row"><button class="btn" data-a="song">${I.note}${M.song ? 'Change song' : 'Pick a song'}</button>${M.song ? `<span style="flex:1 1 140px">${esc(M.song.name)}</span><button class="btn sm" data-a="nosong">No music</button>` : ''}</div>`;
-const quick = () => Phone.canQuick() && !Phone.quick() ? `<div class="panel"><p><b>Skip Android’s question every time.</b> Turn on “media management” for this app, and clearing and moving take one tap. You can always undo.</p><div class="row"><button class="btn sm" data-a="quick">Turn it on</button></div></div>` : '';
+const quick = () => Phone.canQuick() && !Phone.quick() ? `<div class="panel"><p><b>Skip Android’s question every time.</b> Turn on “media management” for this app, and deleting and moving take one tap. You can always undo.</p><div class="row"><button class="btn sm" data-a="quick">Turn it on</button></div></div>` : '';
 
 /* ---------- Remixes ---------- */
 // How good a photo is, from what the phone saw in it.
@@ -428,7 +426,7 @@ const upd = () => { try { return JSON.parse(Phone.update()); } catch (e) { retur
 function updateCard() {
   const u = upd(), card = (h, a, b) => `<section class="panel"><p>${h}</p><div class="row"><button class="btn pri sm" data-a="${a}">${b}</button></div></section>`;
   if (u.allowed === false) return card('<b>Let the app update itself.</b> Turn this on once, and you’ll never have to install it again.', 'letupdate', 'Turn it on');
-  if (u.ready && u.full) return card('<b>The new version doesn’t fit on your phone.</b> Clear some photos or videos, then try again.', 'updatenow', 'Try again');
+  if (u.ready && u.full) return card('<b>The new version doesn’t fit on your phone.</b> Delete some photos or videos, then try again.', 'updatenow', 'Try again');
   if (u.ready && u.ask) return card('<b>A new version is ready.</b> Your names, tags and stories stay. The app closes while it goes in.', 'updatenow', 'Update');
   if (u.stuck && !u.ready && u.state !== 'get' && u.state !== 'look') { const [t, b, a] = updateSay(u); return card(`<b>There’s a new version.</b> ${t}`, a, b); }
   return '';
@@ -457,7 +455,7 @@ function cloudCard() {
 }
 function cloudRow() {
   const c = cloud(), d = U.od || {}; if (!c.on) return M.noOD && M.odtry ? '<div class="row"><button class="btn sm" data-a="odin">Connect OneDrive</button></div>' : '';
-  return `<section class="sec"><h2>OneDrive</h2><p>${count(c.n || 0, 'photo')}${d.sorry === 'away' ? '. Couldn’t reach it just now.' : d.sorry ? '. OneDrive had a problem. I’ll try again next time.' : ''}</p><div class="row"><button class="pill" data-a="odboth" aria-pressed="${!!M.both}">${M.both ? "On" : "Off"}</button><span style="flex:1 1 200px">Clearing a photo on this phone clears its OneDrive copy too</span></div><div class="row"><button class="btn sm" data-a="odsync"${c.syncing ? ' disabled' : ''}>Check for new photos</button><button class="btn sm" data-a="odout">Disconnect</button></div></section>`;
+  return `<section class="sec"><h2>OneDrive</h2><p>${count(c.n || 0, 'photo')}${d.sorry === 'away' ? '. Couldn’t reach it just now.' : d.sorry ? '. OneDrive had a problem. I’ll try again next time.' : ''}</p><div class="row"><button class="pill" data-a="odboth" aria-pressed="${!!M.both}">${M.both ? "On" : "Off"}</button><span style="flex:1 1 200px">Deleting a photo on this phone deletes its OneDrive copy too</span></div><div class="row"><button class="btn sm" data-a="odsync"${c.syncing ? ' disabled' : ''}>Check for new photos</button><button class="btn sm" data-a="odout">Disconnect</button></div></section>`;
 }
 
 /* ---------- Home ---------- */
@@ -468,7 +466,7 @@ function onThisDay() {
 function todayCard() {
   const k = daysWithPhotos().find((d) => !M.clean[d]); if (!k) return '';
   const s = dayShots(k); if (s.length < 2) return '';
-  return `<section class="today"><div class="fan">${s.slice(-3).map((p) => `<img src="/t/${p.id}" alt="">`).join('')}</div><div><h2>${count(s.length, 'photo')} from ${esc(dayName(k))}</h2><p>I’ll pick the best of each moment. You check, then clear the rest.</p></div><button class="btn pri" data-a="clean" data-d="${k}">Clean them up</button></section>`;
+  return `<section class="today"><div class="fan">${s.slice(-3).map((p) => `<img src="/t/${p.id}" alt="">`).join('')}</div><div><h2>${count(s.length, 'photo')} from ${esc(dayName(k))}</h2><p>I’ll suggest which ones to delete. You decide.</p></div><button class="btn pri" data-a="clean" data-d="${k}">Clean up</button></section>`;
 }
 const MON = Array.from({ length: 12 }, (_, i) => new Date(2001, i, 1).toLocaleDateString(undefined, { month: 'long' })), WDAY = Array.from({ length: 7 }, (_, i) => new Date(2001, 6, 1 + i).toLocaleDateString(undefined, { weekday: 'long' }));
 function find(q) {
@@ -533,38 +531,38 @@ function copies1() {
 function organize() {
   const gone = Object.values(M.gone).sort((a, b) => b.at - a.at), n = U.sel.length; let list = ALL, hint = 'Tap the photos you want to tag, move, send or delete.', cap = null;
   const tc = U.tab === 'all' ? tagCounts().filter((x) => x[1] > 0) : []; if (U.otag && !tc.some((x) => x[0] === U.otag)) U.otag = ''; if (U.tab === 'all' && U.otag) list = ALL.filter((p) => tagsOf(p).includes(U.otag));
-  if (U.tab === 'gone') { list = gone; hint = (gone.some((p) => p.id < 0 || p.binned) ? 'Your phone and OneDrive keep' : 'Your phone keeps') + ' cleared photos for 30 days. Tap the ones to put back.'; }
+  if (U.tab === 'gone') { list = gone; hint = (gone.some((p) => p.id < 0 || p.binned) ? 'Your phone and OneDrive keep' : 'Your phone keeps') + ' deleted photos for 30 days. Tap the ones to put back.'; }
   if (U.tab === 'hid') { list = RAW.filter(isHid); hint = list.length ? 'These never show anywhere else in the app. Nothing was deleted. Tap any you want back.' : 'To hide someone, open People and choose “Never show this person”.'; }
   if (U.tab === 'copies') { const c = copies(); list = c.extra; cap = (p) => 'Copy of one in ' + c.keep[p.id].folder; hint = c.need.length ? '' : list.length ? 'These match another photo exactly. One of each stays.' : ''; if (c.need.length && !U.scan) lookAt(c.need); if (c.need.length) hint = 'Checking ' + count(c.need.length, 'photo') + ' for copies…'; }
-  return `${head('Organize')}${pills([['all', 'All photos'], ['copies', 'Duplicates'], ['gone', 'Recently deleted'], ['hid', 'Hidden']], U.tab, 'otab')}${U.tab === 'all' ? `<div class="row"><button class="btn sm" data-a="go" data-r="clean">Clean up a day</button><button class="btn sm" data-a="go" data-r="big">The big clean-up</button></div>${tc.length ? pills([['', 'Every tag']].concat(tc.map((x) => [x[0], x[0] + ' · ' + x[1].toLocaleString()])), U.otag, 'otagf') : ''}` : ''}${hint ? `<p>${hint}</p>` : ''}${U.tab === 'copies' && list.length && !n ? '<div class="row"><button class="btn sm" data-a="selall">Select them all</button></div>' : ''}${U.tab === 'hid' && hiding() ? `<div class="folk">${Object.keys(M.hide).map((n) => `<button data-a="unhide" data-n="${esc(n)}"><span class="ava">${avatar(n)}</span>${n[0] === '~' ? 'No name' : esc(n)}<small>Show again</small></button>`).join('')}</div>` : ''}
+  return `${head('Organize')}${pills([['all', 'All photos'], ['copies', 'Duplicates'], ['gone', 'Recently deleted'], ['hid', 'Hidden']], U.tab, 'otab')}${U.tab === 'all' ? `<div class="row"><button class="btn sm" data-a="go" data-r="clean">Clean up a day</button><button class="btn sm" data-a="go" data-r="big">Clean up everything</button></div>${tc.length ? pills([['', 'Every tag']].concat(tc.map((x) => [x[0], x[0] + ' · ' + x[1].toLocaleString()])), U.otag, 'otagf') : ''}` : ''}${hint ? `<p>${hint}</p>` : ''}${U.tab === 'copies' && list.length && !n ? '<div class="row"><button class="btn sm" data-a="selall">Select them all</button></div>' : ''}${U.tab === 'hid' && hiding() ? `<div class="folk">${Object.keys(M.hide).map((n) => `<button data-a="unhide" data-n="${esc(n)}"><span class="ava">${avatar(n)}</span>${n[0] === '~' ? 'No name' : esc(n)}<small>Show again</small></button>`).join('')}</div>` : ''}
 ${list.length ? grid(list, (p) => ({ a: 'osel', sel: U.sel.includes(p.id), cap: cap ? cap(p) : null })) : '<div class="empty">All tidy here</div>'}
 <div class="dock">${U.tagging && n ? `<div class="panel"><b>Tag these</b><div class="row" style="max-height:32vh;overflow-y:auto">${[...new Set(tagCounts().map((x) => x[0]).concat(TAGS.map((x) => x[0])))].map((t) => { const on = U.sel.every((i) => BY.has(i) && tagsOf(BY.get(i)).includes(t)); return `<button class="pill" data-a="otagset" data-d="${esc(t)}" aria-pressed="${on}">${esc(t)}</button>`; }).join('')}</div>${addTag('newtags', 'nt')}</div>` : ''}${U.picking && n ? `<div class="panel"><b>Move to</b><div class="row" style="max-height:32vh;overflow-y:auto">${folders().filter((f) => !/^OneDrive\//.test(f.path)).map((f) => `<button class="btn sm" data-a="omove" data-d="${esc(f.path)}">${esc(f.name)}</button>`).join('')}</div><form class="row" data-f="newfolder"><label class="sr" for="nf">New folder</label><input id="nf" autocomplete="off" maxlength="60" placeholder="New folder" style="flex:1 1 140px;min-width:0;height:46px;border-radius:12px;border:1px solid var(--line2);background:var(--well);padding:0 14px"><button class="btn sm" type="submit">Create</button></form></div>` : ''}
 ${n ? `<div class="bar"><b>${count(n, 'photo')}${U.tab === 'gone' || U.tab === 'hid' ? '' : alsoOD(U.sel.map((i) => BY.get(i)))}</b><button class="btn sm" data-a="oclear">Cancel</button>${U.tab === 'hid' ? '<button class="btn pri sm" data-a="oshow">Show again</button>' : U.tab === 'gone' ? '<button class="btn pri sm" data-a="oback">Put back</button>' : `<button class="btn sm" data-a="otagp" aria-expanded="${U.tagging}">Tag</button><button class="btn sm" data-a="osend">Send</button><button class="btn pri sm" data-a="opick" aria-expanded="${U.picking}">Move</button><button class="btn warn sm" data-a="odel">Delete</button>`}</div>` : ''}${note()}</div>${n ? '' : quick()}`;
 }
 
 /* ---------- Clean up a day ---------- */
-// One page to review: everything to clear first, then everything that stays. Both show every photo, so nothing is cleared unseen.
+// One page to review: everything that goes first, then everything that stays. Both show every photo, so nothing is deleted unseen.
+// One rule everywhere (Jason, Dec 31 2026: "a little confusing"): a red bin goes, a tick stays, and a tap opens the photo to switch it.
+const stays = (p, m) => U.route === 'clean' || U.big === 'alike' ? keepOf(m).includes(p.id) : !goes(U.big, p);
+const mark = (on) => `<i class="mk ${on ? 'k' : 'c'}">${on ? I.check : I.bin}</i>`;
+const guide = (out, single) => out.length ? `A red bin means it will be deleted. Tap a photo to see it big and change that.` : single ? 'Tap a photo to see it big and choose.' : 'They all look worth keeping. Tap a photo to see it big, or to delete it.';
 function walls(ms, out, keep) {
   const of = new Map(); ms.forEach((m) => m.forEach((p) => of.set(p.id, m)));
-  const wall = (l, cap) => `<div class="wall">${l.map((p) => { const m = of.get(p.id), c = cap(p, m); return `<button class="tile" data-a="fopen" data-p="${p.id}" aria-label="${esc((c || 'Photo') + ', ' + line(p))}"><span class="ph"><img src="/t/${p.id}" alt="" loading="lazy"></span>${c ? `<span class="cap">${esc(c)}</span>` : ''}</button>`; }).join('')}</div>`;
-  return `${out.length ? `<section class="sec clearing"><h2>Clearing ${out.length.toLocaleString()}</h2>${wall(out, (p, m) => U.rm[p.id] !== undefined || p.id === best(m).id ? 'Your choice' : lost(p, m))}</section>` : ''}${keep.length ? `<section class="sec keeping"><h2>Keeping ${keep.length.toLocaleString()}</h2>${wall(keep, (p, m) => m.length > 1 && keepOf(m).length === 1 ? 'Best of ' + m.length : '')}</section>` : ''}`;
+  const wall = (l, on, cap) => `<div class="wall">${l.map((p) => { const m = of.get(p.id), c = cap(p, m); return `<button class="tile" data-a="fopen" data-p="${p.id}" aria-label="${on ? 'Stays' : 'Will be deleted'}. ${esc((c ? c + '. ' : '') + line(p))}"><span class="ph"><img src="/t/${p.id}" alt="" loading="lazy">${mark(on)}</span>${c ? `<span class="cap">${esc(c)}</span>` : ''}</button>`; }).join('')}</div>`;
+  return `${out.length ? `<section class="sec clearing"><h2>Delete ${out.length === 1 ? 'this one' : 'these ' + out.length.toLocaleString()}</h2>${wall(out, false, (p, m) => U.rm[p.id] !== undefined ? 'Your choice' : m.length > 1 ? (p.id === best(m).id ? 'Your choice' : lost(p, m)) : '')}</section>` : ''}${keep.length ? `<section class="sec keeping"><h2>Keep ${keep.length === 1 ? 'this one' : 'these ' + keep.length.toLocaleString()}</h2>${wall(keep, true, (p, m) => m.length < 2 || keepOf(m).length > 1 ? '' : p.id === best(m).id ? 'Best of ' + m.length : 'Your choice')}</section>` : ''}`;
 }
-// One photo up close: keep it or not, why, and the others like it.
-function closer(m) {
-  const kept = keepOf(m), p = m.find((x) => x.id === U.look) || m.find((x) => x.id === kept[0]) || m[0], on = kept.includes(p.id), f = faults(p, m), many = m.length > 1, top = p.id === best(m).id;
-  const said = f.length && (!many || top) ? f[0][2] : many ? (top ? 'Best of the ' + m.length : lost(p, m)) : '';
-  return `${head(on ? 'Keeping' : 'Clearing', ['clist', '', 'Back'])}<div class="panel"><button class="shot" data-a="fopen" data-p="${p.id}" data-only="1" aria-label="See it full screen"><img src="/p/${p.id}" alt="" style="aspect-ratio:auto;min-height:200px;max-height:52vh;object-fit:contain"></button>${said ? `<p>${esc(said)}</p>` : ''}
-<div class="row">${on ? `<button class="btn" data-a="crm" data-id="${p.id}">Clear this one</button>` : `<button class="btn pri" data-a="${kept.length ? 'calso' : 'conly'}">Keep this one</button>${kept.length ? '<button class="btn" data-a="conly">Keep only this one</button>' : ''}`}${split(p).back.length ? `<button class="btn" data-a="erase" data-id="${p.id}">Remove who’s behind</button>` : ''}</div>${on ? '' : whyBox(p, m)}${many ? `<details><summary>Score: ${score(p, m).t} of 100</summary>${marks(p, m)}</details>` : ''}</div>
-${many ? `<section class="sec"><h2>${m.length - 1 === 1 ? 'The other one' : 'The others like it'}</h2><div class="wall">${m.filter((x) => x.id !== p.id).map((x) => `<button class="tile" data-a="clook" data-id="${x.id}"><span class="ph"><img src="/t/${x.id}" alt=""></span><span class="cap">${kept.includes(x.id) ? 'Keeping' : 'Clearing'}</span></button>`).join('')}</div></section>` : ''}<div class="row"><button class="btn" data-a="clist">Done</button></div>`;
-}
-// A photo over the whole screen, to decide by: pinch or double-tap to zoom, swipe to the next. It goes through what's being cleared
-// first and then what stays, in the order of the page. The list is fixed when it opens, so nothing moves while he decides.
+// The one button that does it, and what it means in words.
+const goBar = (out, keep, a, none) => `<div class="dock solid">${note()}<button class="btn wide ${out.length ? 'del' : 'pri'}" data-a="${a}"${U.busy ? ' disabled' : ''}>${out.length ? `${I.bin}Delete ${count(out.length, 'photo')}` : none}</button>${out.length ? `<p>${keep.length ? keep.length.toLocaleString() + (keep.length === 1 ? ' stays. ' : ' stay. ') : ''}You can put deleted photos back for 30 days.${alsoOD(out)}</p>` : ''}</div>`;
+// A photo over the whole screen, to decide by: Delete or Keep, with the ones like it in a strip. Pinch or double-tap to zoom, swipe
+// to the next. It goes through what's going first and then what stays, in the order of the page. The list is fixed when it opens.
 function full() {
   const F = U.full, p = BY.get(F.ids[F.i]), m = p && F.ms.find((x) => x.some((y) => y.id === p.id)); if (!m) { U.full = null; return ''; }
-  const on = keepOf(m).includes(p.id), many = m.length > 1, f = faults(p, m), top = p.id === best(m).id, said = !on && U.rm[p.id] !== undefined ? (keepOf(m).length ? 'The next best one stays' : 'Your choice') : f.length && (!many || top) ? f[0][2] : many ? (top ? 'Best of ' + m.length : lost(p, m)) : '';
+  const on = stays(p, m), many = m.length > 1, kept = many ? keepOf(m) : [], f = faults(p, m), top = p.id === best(m).id, copy = U.route === 'big' && U.big === 'copies' && copies().keep[p.id], s = many ? score(p, m).t : 0;
+  const said = copy ? 'Exact copy of one in ' + copy.folder : many ? (top ? `Best of ${m.length}, ${s} points out of 100` : `${lost(p, m)}, ${s} points. The best has ${score(best(m), m).t}.`) : f.length ? f[0][2] : line(p);
   return `<div class="full" role="dialog" aria-modal="true" aria-label="Photo, ${esc(line(p))}"><div class="fbar"><button class="btn sm" data-a="fshut">${I.back}Back</button><span>${(F.i + 1).toLocaleString()} of ${F.ids.length.toLocaleString()}</span></div>
-<div class="fpic" id="fpic"><img id="fim" src="/p/${p.id}" alt="" draggable="false"></div>
-<div class="fbot"><div class="row"><p style="flex:1"><b class="${on ? 'k' : 'c'}">${on ? 'Keeping' : 'Clearing'}</b>${said ? ' · ' + esc(said) : ''}</p>${many ? `<button class="btn sm" data-a="fcmp">Compare ${m.length}</button>` : ''}</div>${on ? '' : whyBox(p, m)}<div class="row"><button class="btn sm" data-a="fgo" data-d="-1" aria-label="Photo before"${F.i ? '' : ' disabled'}>${I.back}</button><button class="btn${on ? '' : ' pri'}" style="flex:1" data-a="${on ? 'fno' : 'fyes'}">${on ? 'Clear this one' : 'Keep this one'}</button><button class="btn sm" data-a="fgo" data-d="1" aria-label="Next photo"${F.i < F.ids.length - 1 ? '' : ' disabled'}><span style="display:inline-flex;transform:scaleX(-1)">${I.back}</span></button></div></div></div>`;
+<div class="fmid"><div class="fpic" id="fpic"><img id="fim" src="/p/${p.id}" alt="" draggable="false"></div>${F.i ? `<button class="fgo" data-a="fgo" data-d="-1" aria-label="Photo before">${I.back}</button>` : ''}${F.i < F.ids.length - 1 ? `<button class="fgo r" data-a="fgo" data-d="1" aria-label="Next photo">${I.back}</button>` : ''}</div>
+<div class="fbot"><p>${esc(said)}</p>${many ? `<div class="strip" id="strip" role="group" aria-label="The ${m.length} like it">${m.map((x) => `<button data-a="fat" data-id="${x.id}"${x.id === p.id ? ' aria-current="true"' : ''} aria-label="${kept.includes(x.id) ? 'Stays' : 'Will be deleted'}, ${m.indexOf(x) + 1} of ${m.length}"><img src="/t/${x.id}" alt="">${mark(kept.includes(x.id))}</button>`).join('')}</div>` : ''}
+<div class="pick"><button class="btn${on ? '' : ' del'}" data-a="fno" aria-pressed="${!on}">${I.bin}${on ? 'Delete' : 'Deleting'}</button><button class="btn${on ? ' pri' : ''}" data-a="fyes" aria-pressed="${on}">${I.check}${on ? 'Keeping' : 'Keep'}</button></div>${on && kept.length > 1 ? `<button class="btn sm" data-a="fonly">Keep only this one of the ${m.length}</button>` : ''}${on ? '' : whyBox(p, m)}</div></div>`;
 }
 function zoomer() {
   const box = $('fpic'), im = $('fim'); if (!box) return; let s = 1, x = 0, y = 0, sharp = false, tap = 0, start = null; const at = new Map();
@@ -588,17 +586,18 @@ function clean() {
   const days = daysWithPhotos(); if (!days.length) return `${head('Clean up')}<p>No camera photos on this phone yet.</p>`;
   if (!days.includes(U.day)) U.day = days.find((d) => !M.clean[d]) || days[0];
   const k = U.day, i = days.indexOf(k), shots = dayShots(k), left = shots.filter((p) => !A[p.id]).length, done = M.clean[k];
-  const nav = `<div class="row"><button class="btn sm" data-a="cday" data-d="${days[i + 1] || ''}"${days[i + 1] ? '' : ' disabled'}>${I.back}Day before</button><button class="btn sm" data-a="cday" data-d="${days[i - 1] || ''}"${i > 0 ? '' : ' disabled'}>Day after</button></div>`;
-  const title = head('Clean up ' + esc(dayName(k)));
-  if (left) { if (U.asked !== k) lookAt(shots, k); return `${title}${nav}${bar(shots.length - left, shots.length, 'Looking at')}${grid(shots, { cap: '' })}`; }
-  if (done) return `${title}${note()}<p style="font-size:20px">${count(shots.length, 'photo')} kept from this day.</p><div class="row"><button class="btn pri" data-a="play" data-set="cday">${I.play}Play with music</button><button class="btn" data-a="onedrive">Send these to OneDrive</button><button class="btn" data-a="cagain">Check them again</button></div>${nav}${grid(shots, { cap: '' })}`;
+  const step = (d, n) => `<button class="back" data-a="cday" data-d="${d || ''}" aria-label="${n}"${d ? '' : ' disabled'}>${I.back}</button>`;
+  const title = head('Clean up') + `<div class="days">${step(days[i + 1], 'The day before')}<h2>${esc(dayName(k))}</h2>${step(days[i - 1], 'The day after')}</div>`;
+  if (left) { if (U.asked !== k) lookAt(shots, k); return `${title}${bar(shots.length - left, shots.length, 'Looking at')}${grid(shots, { cap: '' })}`; }
+  if (done) {
+    const next = days.find((d) => !M.clean[d] && dayShots(d).length > 1);
+    return `${title}${note()}<p style="font-size:19px">This day is done. ${count(shots.length, 'photo')} kept.</p>${next ? `<button class="btn pri wide" data-a="cday" data-d="${next}">Next: ${esc(dayName(next))}</button>` : ''}<div class="row"><button class="btn sm" data-a="play" data-set="cday">${I.play}Play with music</button><button class="btn sm" data-a="cagain">Check them again</button><button class="btn sm" data-a="onedrive">Send these to OneDrive</button></div>${grid(shots, { cap: '' })}`;
+  }
   WANT = {}; const ms = moments(k), wait = Object.keys(WANT).length; if (wait) compare();
-  if (wait && !U.moment) { return `${title}${nav}<p role="status">Comparing shots that look alike…</p>${grid(shots, { cap: '' })}`; }
-  const m = U.moment !== null && ms.find((x) => x[0].id === U.moment); if (m) return closer(m);
+  if (wait) return `${title}<p role="status">Comparing shots that look alike…</p>${grid(shots, { cap: '' })}`;
   const keep = ms.flatMap(keepOf), out = shots.filter((p) => !keep.includes(p.id)); U.cshown = { day: k, keep, ms, out: out.map((p) => p.id) };
-  return `${title}${nav}${note()}<p style="font-size:19px">${out.length ? `I’d clear ${out.length} of these ${count(shots.length, 'photo')}. Tap any photo to look closer or change it.` : `All ${count(shots.length, 'photo')} look worth keeping. Tap any you don’t want.`}</p>${walls(ms, out, shots.filter((p) => keep.includes(p.id)))}
-<details class="panel"><summary>How I choose</summary><p>Each shot is scored out of 100 against the others of the same thing: how sharp it is, its light, how good the picture looks, and the people in it. Tap what matters to you.</p><div class="row">${CARES.map((c) => `<button class="pill" data-a="care" data-d="${c[0]}" aria-pressed="${M.care[c[0]]}">${c[1]}</button>`).join('')}</div>${learnedLine()}</details>${quick()}
-<div class="dock"><div class="bar"><b>${out.length ? `Clear ${out.length}, keep ${keep.length}` : 'Keep them all'}${alsoOD(out)}</b><button class="btn pri" data-a="cdone"${U.busy ? ' disabled' : ''}>${out.length ? 'Clean up' : 'Done'}</button></div></div>`;
+  return `${title}<p>${guide(out)}</p>${walls(ms, out, shots.filter((p) => keep.includes(p.id)))}
+<details class="panel"><summary>How I choose</summary><p>Each shot is scored out of 100 against the others of the same thing: how sharp it is, its light, how good the picture looks, and the people in it. Tap what matters to you.</p><div class="row">${CARES.map((c) => `<button class="pill" data-a="care" data-d="${c[0]}" aria-pressed="${M.care[c[0]]}">${c[1]}</button>`).join('')}</div>${learnedLine()}</details>${quick()}${goBar(out, shots.filter((p) => keep.includes(p.id)), 'cdone', 'Keep them all')}`;
 }
 
 /* ---------- Make a video ---------- */
@@ -634,7 +633,7 @@ function sheet() {
 <div class="field">Tags<div class="row">${tagsOf(p).map((t) => `<button class="pill" data-a="tagx" data-d="${esc(t)}" aria-pressed="true" aria-label="${esc(t)}, tap to remove">${esc(t)} ×</button>`).join('') || (A[p.id] ? 'None yet' : 'Not looked at yet')}</div>${addTag('newtag', 'ng')}</div>
 <div class="field">When was it?<div class="row"><div class="step"><button data-a="yr" data-d="-1" aria-label="Earlier year">−</button><output>${y || '?'}</output><button data-a="yr" data-d="1" aria-label="Later year">+</button></div>${M.year[p.id] && p.t ? '<button class="btn sm" data-a="yr0">Use the photo’s own date</button>' : ''}</div></div>
 ${U.moving && !inOD(p) ? `<div class="field">Move to<div class="row">${folders().filter((f) => f.path !== p.path && !/^OneDrive\//.test(f.path)).slice(0, 24).map((f) => `<button class="btn sm" data-a="mvto" data-d="${esc(f.path)}">${esc(f.name)}</button>`).join('')}</div></div>` : ''}
-<div class="row"><button class="btn sm" data-a="play" data-set="from">${I.play}Play from here</button><button class="btn sm" data-a="erase" data-id="${p.id}">Remove something</button>${inOD(p) ? "" : `<button class="btn sm" data-a="mv">Move</button><button class="btn sm" data-a="send1">Send</button>`}<button class="btn sm" data-a="hidephoto">Never show this photo</button><button class="btn warn sm" data-a="del">Delete</button></div>${twoOf([p]) ? "<p>It’s in OneDrive too. Delete clears both.</p>" : ""}${note()}</div></div></div></div>`;
+<div class="row"><button class="btn sm" data-a="play" data-set="from">${I.play}Play from here</button><button class="btn sm" data-a="erase" data-id="${p.id}">Remove something</button>${inOD(p) ? "" : `<button class="btn sm" data-a="mv">Move</button><button class="btn sm" data-a="send1">Send</button>`}<button class="btn sm" data-a="hidephoto">Never show this photo</button><button class="btn warn sm" data-a="del">Delete</button></div>${twoOf([p]) ? "<p>It’s in OneDrive too. Delete removes both.</p>" : ""}${note()}</div></div></div></div>`;
 }
 
 /* ---------- Taking people out of the background ---------- */
@@ -755,7 +754,7 @@ const VIEWS = { report, big, home, timeline, people, organize, clean, video };
 function draw(keep) {
   const m = $('main'), at = m.scrollTop, side = [...m.querySelectorAll('.pills')].map((x) => x.scrollLeft); m.innerHTML = VIEWS[U.route]();
   if (U.erase) { if (!$('ec')) $('sheet').innerHTML = eraser(); } else $('sheet').innerHTML = sheet();
-  $('player').innerHTML = player(); if (U.full) zoomer();
+  $('player').innerHTML = player(); if (U.full) { zoomer(); const c = document.querySelector('.strip [aria-current]'); if (c) c.parentNode.scrollLeft = c.offsetLeft - c.parentNode.clientWidth / 2 + 34; }
   document.querySelectorAll('.nav [data-r]').forEach((b) => b.setAttribute('aria-current', b.dataset.r === U.route ? 'page' : 'false'));
   if (keep) { m.scrollTop = at; m.querySelectorAll('.pills').forEach((x, i) => { x.scrollLeft = side[i] || 0; }); } else { m.scrollTop = 0; m.querySelectorAll('.pills').forEach((x) => { const c = x.querySelector('[aria-pressed=true]'); if (c) x.scrollLeft = Math.max(0, c.offsetLeft - x.offsetLeft - 60); }); }
 }
@@ -786,14 +785,15 @@ function hidePerson(n, keys) {
 function nameFace(n) { const g = QUEUE[0]; if (!g || !n) return; const keys = g.f.map((x) => x[0]); keys.forEach((k) => { M.face[k] = n; }); save(); match(); undoable(count(keys.length, 'photo') + ' of ' + n + ' found so far.', () => { keys.forEach((k) => { delete M.face[k]; }); save(); match(); U.note = 'Undone.'; U.undo = null; }); }
 const typedStory = () => { const t = $('story'); if (t && U.open !== null) { const v = t.value.trim(); if (v !== (M.story[U.open] || '')) { if (v) M.story[U.open] = v; else delete M.story[U.open]; save(); return true; } } return false; };
 
-const cur = () => (U.route === 'big' ? alike() : moments(U.day)).find((x) => x[0].id === U.moment);
 const here = () => { const F = U.full, id = F.ids[F.i]; return [id, F.ms.find((x) => x.some((y) => y.id === id))]; };
+const each = (id, go) => { if (U.route !== 'big' || U.big === 'alike') return false; U.bsel[id] = go; const F = U.full; if (F.i < F.ids.length - 1) F.i++; else U.full = null; return true; };
 const ACT = {
-  fopen: (d) => { const day = U.route === 'clean', o = day ? U.cshown : U.shown, ms = day ? o.ms : o.page, id = +d.p; let ids = day ? o.out.concat(o.keep) : o.out.map((p) => p.id).concat(o.all.filter((p) => !o.out.includes(p)).map((p) => p.id)); if (d.only) ids = (ms.find((m) => m.some((p) => p.id === id)) || []).map((p) => p.id); if (!ids.includes(id)) return false; U.full = { ids, ms, i: ids.indexOf(id) }; if (U.moment !== null) U.look = id; U.note = null; },
-  fgo: (d) => { const F = U.full, i = F.i + +d.d; if (i < 0 || i >= F.ids.length) return false; F.i = i; }, fshut: () => { U.full = null; },
-  fno: () => { const [id, m] = here(), k = m[0].id, had = U.keep[k]; U.rm[id] = ''; if (had) U.keep[k] = keepOf(m); },
-  fyes: () => { const [id, m] = here(), k = keepOf(m); delete U.rm[id]; U.keep[m[0].id] = [...new Set(k.concat(id))]; },
-  fcmp: () => { const [id, m] = here(); U.full = null; U.at = $('main').scrollTop; U.moment = m[0].id; U.look = id; },
+  fopen: (d) => { const day = U.route === 'clean', o = day ? U.cshown : U.shown, ms = day ? o.ms : U.big === 'alike' ? o.page : o.page.map((p) => [p]), id = +d.p; const ids = day ? o.out.concat(o.keep) : o.out.map((p) => p.id).concat(o.all.filter((p) => !o.out.includes(p)).map((p) => p.id)); if (!ids.includes(id)) return false; U.full = { ids, ms, i: ids.indexOf(id) }; U.note = null; },
+  fgo: (d) => { const F = U.full, i = F.i + +d.d; if (i < 0 || i >= F.ids.length) return false; F.i = i; }, fshut: () => { U.full = null; }, fat: (d) => { const i = U.full.ids.indexOf(+d.id); if (i < 0) return false; U.full.i = i; },
+  // Blurry ones and screenshots are a run-through: a tap decides and goes on to the next. Look-alikes stay put, to choose between.
+  fno: () => { const [id, m] = here(), k = m[0].id, had = U.keep[k]; if (each(id, true)) return; if (!keepOf(m).includes(id)) return false; U.rm[id] = ''; if (had) U.keep[k] = keepOf(m); },
+  fyes: () => { const [id, m] = here(), k = keepOf(m); if (each(id, false)) return; delete U.rm[id]; U.keep[m[0].id] = [...new Set(k.concat(id))]; },
+  fonly: () => { const [id, m] = here(); delete U.rm[id]; U.keep[m[0].id] = [id]; },
   ver: () => { U.vers = (U.vers || 0) + 1; if (U.vers < 5 || M.odtry) return false; M.odtry = true; M.noOD = false; save(); toast('OneDrive is ready to try. It’s at the top of Home.'); },
   report: () => { const r = R(); r.from = U.open !== null ? 'photo' : U.route; r.pic = !desk().on; if (U.route !== 'report') r.day = [U.route, U.day, U.moment, U.big, U.tab]; Phone.snap(); deskNews(); return false; },
   rkind: (d) => { R().text = $('rtext').value; R().kind = d.d; }, rpic: () => { R().text = $('rtext').value; R().pic = !R().pic; },
@@ -833,24 +833,23 @@ const ACT = {
   mix: (d) => { playMix(+d.d); return false; }, surprise: () => { const m = mixes(), i = Math.floor(Math.random() * m.length); Remix.again(m[i]); playMix(i); return false; },
   scanall: () => { U.stop = false; const n = lookAt(RAW); if (n) U.scan = { done: 0, total: n }; else embed(); }, stopscan: () => { U.stop = true; Phone.look('[]'); U.scan = null; afterLook(); },
   tagq: (d) => { U.q = d.d; U.more = PAGE; }, otagf: (d) => { U.otag = d.d; U.sel = []; U.more = PAGE; }, otagp: () => { U.tagging = !U.tagging; U.picking = false; }, otagset: (d) => { const ids = U.sel.slice(), on = !ids.every((i) => tagsOf(BY.get(i)).includes(d.d)); setTag(ids, d.d, on); }, tagx: (d) => { typedStory(); setTag([U.open], d.d, false); },
-  btab: (d) => { U.big = d.d; U.note = null; U.undo = null; }, bsel: (d) => { const p = BY.get(+d.id); U.bsel[p.id] = !goes(U.big, p); }, bpage: () => { (U.shown || bigPage()).page.forEach((p) => { U.bsel[p.id] = true; }); },
+  btab: (d) => { U.big = d.d; U.note = null; U.undo = null; }, bpage: (d) => { (U.shown || bigPage()).page.forEach((p) => { U.bsel[p.id] = d.d === '1'; }); },
   why: (d) => { const i = +d.id; U.rm[i] = U.rm[i] === d.d ? '' : d.d; }, forget: () => { M.notes = []; save(); toast('Forgotten. I’m back to how I started.'); },
-  crm: (d) => { U.rm[+d.id] = ''; U.look = +d.id; const m = cur(); if (m && U.keep[U.moment]) U.keep[U.moment] = keepOf(m); },
-  bdone: async () => { const { all, out } = U.shown || bigPage(), ids = out.map((p) => p.id), size = out.reduce((t, p) => t + p.size, 0), kept = all.filter((p) => !ids.includes(p.id)).map((p) => p.id); if (ids.length && !(await clear(ids, 'Cleared ' + count(ids.length, 'photo') + '. You can put them back for 30 days.'))) return; const at = U.big === 'alike' && U.shown && U.shown.k === 'alike' ? noteChoices(U.shown.page, kept) : 0; kept.forEach((i) => { M.big[i] = 1; }); M.cleared += ids.length; M.freed += size; save(); const back = U.undo; if (ids.length) U.undo = async () => { if (await back()) { forget(at); kept.forEach((i) => { delete M.big[i]; }); M.cleared -= ids.length; M.freed -= size; save(); } }; },
+  bdone: async () => { const { all, out } = U.shown || bigPage(), ids = out.map((p) => p.id), size = out.reduce((t, p) => t + p.size, 0), kept = all.filter((p) => !ids.includes(p.id)).map((p) => p.id); if (ids.length && !(await clear(ids, 'Deleted ' + count(ids.length, 'photo') + '. You can put them back for 30 days.'))) return; const at = U.big === 'alike' && U.shown && U.shown.k === 'alike' ? noteChoices(U.shown.page, kept) : 0; kept.forEach((i) => { M.big[i] = 1; }); M.cleared += ids.length; M.freed += size; save(); const back = U.undo; if (ids.length) U.undo = async () => { if (await back()) { forget(at); kept.forEach((i) => { delete M.big[i]; }); M.cleared -= ids.length; M.freed -= size; save(); } }; },
   name: (d) => nameFace(d.n), skip: () => { const g = QUEUE[0]; if (g) { M.skip[g.f[0][0]] = 1; save(); match(); } }, nobody: () => { const g = QUEUE[0]; if (g) { g.f.forEach((x) => { M.face[x[0]] = '-'; }); save(); match(); } },
   otab: (d) => { U.tab = d.d; U.sel = []; U.picking = false; U.more = PAGE; U.note = null; U.undo = null; }, osel: (d) => { const i = +d.id; U.sel = U.sel.includes(i) ? U.sel.filter((x) => x !== i) : U.sel.concat(i); U.note = null; }, selall: () => { U.sel = copies().extra.map((p) => p.id); }, oclear: () => { U.sel = []; U.picking = false; }, opick: () => { U.picking = !U.picking; U.tagging = false; }, osend: () => { if (U.sel.some((i) => i < 0)) { toast('Send works for photos on this phone. For the others, use the OneDrive app.'); return false; } Phone.share(JSON.stringify(U.sel), false); return false; },
   omove: async (d) => { if (await moveTo(U.sel, d.d)) { U.sel = []; U.picking = false; } }, odel: async () => { if (await clear(U.sel)) { U.sel = []; U.picking = false; } }, oback: async () => { const n = U.sel.length; if (await trash(U.sel, false)) { undoable('Put back ' + count(n, 'photo') + '.', null); U.sel = []; } else toast('Those couldn’t be put back.'); },
-  clean: (d) => { go('clean'); U.day = d.d; }, cday: (d) => { U.day = d.d; U.moment = null; U.note = null; U.undo = null; U.more = PAGE; }, cgo: (d) => { U.at = $('main').scrollTop; U.moment = +d.id; U.look = d.p ? +d.p : null; U.note = null; }, clist: () => { U.moment = null; U.look = null; const y = U.at || 0; setTimeout(() => { $('main').scrollTop = y; }, 0); }, clook: (d) => { U.look = +d.id; },
-  conly: () => { const m = cur(), i = U.look || keepOf(m)[0] || m[0].id; delete U.rm[i]; U.keep[U.moment] = [i]; }, calso: () => { const m = cur(); delete U.rm[U.look]; U.keep[U.moment] = [...new Set(keepOf(m).concat(U.look))]; }, 
+  clean: (d) => { go('clean'); U.day = d.d; }, cday: (d) => { U.day = d.d; U.moment = null; U.note = null; U.undo = null; U.more = PAGE; }, 
+
   care: (d) => { M.care[d.d] = !M.care[d.d]; save(); }, cagain: () => { delete M.clean[U.day]; U.keep = {}; U.rm = {}; save(); },
-  cdone: async () => { const { day, keep, out, ms } = U.cshown; if (out.length && !(await clear(out, 'Kept ' + keep.length + ', cleared ' + out.length + '. You can put them back for 30 days.'))) return; M.clean[day] = true; const at = noteChoices(ms, keep); save(); const back = U.undo; if (out.length) U.undo = async () => { if (await back()) { delete M.clean[day]; forget(at); save(); } }; U.moment = null; },
+  cdone: async () => { const { day, keep, out, ms } = U.cshown; if (out.length && !(await clear(out, 'Deleted ' + count(out.length, 'photo') + '. You can put them back for 30 days.'))) return; M.clean[day] = true; const at = noteChoices(ms, keep); save(); const back = U.undo; if (out.length) U.undo = async () => { if (await back()) { delete M.clean[day]; forget(at); save(); } }; U.moment = null; },
   onedrive: () => { Phone.share(JSON.stringify(dayShots(U.day).map((p) => p.id)), true); return false; },
   vkind: (d) => { U.vid = { kind: d.d, choice: '', off: {}, title: '', ids: null }; }, vchoice: (d) => { U.vid = { kind: U.vid.kind, choice: d.d, off: {}, title: '', ids: null }; }, vsel: (d) => { U.vid.off[d.id] = !U.vid.off[d.id]; }, song: () => { Phone.pickSong(); return false; }, nosong: () => { M.song = null; save(); Phone.play(''); },
   film: () => { const v = U.vid, title = v.title || vidName(); U.film = { at: 0 }; Phone.film(JSON.stringify({ title, song: M.song ? M.song.uri : '', shots: v.ids.filter((i) => !v.off[i] && BY.has(i)).map((i) => { const p = BY.get(i); return { id: i, line: line(p), story: M.story[i] || '' }; }) })); Phone.awake(true); }, stopfilm: () => { Phone.stopFilm(); U.film = null; }, again: () => { U.film = null; }, watch: (d) => { Phone.watch(M.films[+d.d].uri); return false; }, sendfilm: (d) => { Phone.shareFilm(M.films[+d.d].uri); return false; },
   play: (d) => { typedStory(); startPlay(d.set); }, pshut: () => { U.play = null; Phone.play(''); }, ptog: () => { U.play.on = !U.play.on; Phone.pause(!U.play.on); }, pstep: (d) => { const n = U.play.ids.length; U.play.i = (U.play.i + +d.d + n) % n; },
   erase: (d) => { typedStory(); openEraser(d.id); return false; }, eshut: () => { U.erase = null; E = null; }, ereset: () => { if (!E || !E.full) return false; E.done = false; E.full.getContext('2d').drawImage(E.im, 0, 0); $('ec').getContext('2d').drawImage(E.im, 0, 0, $('ec').width, $('ec').height); suggest(); return false; }, ego: () => { if (E && E.full && !E.busy) removeIt(); return false; }, esave: () => { saveCopy(); return false; }
 };
-const TOP = new Set(['go', 'dec', 'person', 'vidfor', 'clean', 'cday', 'cgo', 'fcmp', 'clist', 'cdone', 'bdone', 'btab', 'tagq', 'otagf', 'otab', 'folder', 'clear', 'step', 'open', 'rback']);
+const TOP = new Set(['go', 'dec', 'person', 'vidfor', 'clean', 'cday', 'cdone', 'bdone', 'btab', 'tagq', 'otagf', 'otab', 'folder', 'clear', 'step', 'open', 'rback']);
 async function act(a, d) {
   const typed = $('story') && !['story', 'shut', 'step', 'del'].includes(a) ? $('story').value : null, r = await ACT[a](d); if (r === false) return;
   draw(!TOP.has(a)); if (typed !== null && $('story')) $('story').value = typed;
@@ -866,7 +865,7 @@ document.addEventListener('submit', async (e) => {
   if (f === 'newfolder') { if (await moveTo(U.sel, v.trim())) { U.sel = []; U.picking = false; } draw(true); }
 });
 window.goBack = () => {
-  if (U.route === 'report') act('rback', {}); else if (Remix.on) Remix.stop(); else if (U.play) act('pshut', {}); else if (U.full) act('fshut', {}); else if (U.erase) act('eshut', {}); else if (U.open) act('shut', {}); else if (U.moment !== null && ['clean', 'big'].includes(U.route)) act('clist', {}); else if (U.person) act('person', {}); else if (U.q && U.route === 'home') act('clear', {}); else if (U.sel.length) act('oclear', {}); else if (U.route !== 'home') act('go', { r: 'home' }); else return false;
+  if (U.route === 'report') act('rback', {}); else if (Remix.on) Remix.stop(); else if (U.play) act('pshut', {}); else if (U.full) act('fshut', {}); else if (U.erase) act('eshut', {}); else if (U.open) act('shut', {}); else if (U.person) act('person', {}); else if (U.q && U.route === 'home') act('clear', {}); else if (U.sel.length) act('oclear', {}); else if (U.route !== 'home') act('go', { r: 'home' }); else return false;
   return true;
 };
 
