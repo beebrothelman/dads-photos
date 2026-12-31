@@ -28,6 +28,7 @@ import java.util.concurrent.Executors;
 class Look extends SQLiteOpenHelper {
     interface Seen { void one(long id, JSONObject what, int done, int total); void away(); }
 
+    private final Context ctx;
     private final Pics pics;
     private final Cloud cloud;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -36,10 +37,10 @@ class Look extends SQLiteOpenHelper {
     private FaceDetector faces;
     private com.google.mlkit.vision.label.ImageLabeler topics;
 
-    Look(Context c, Pics p, Cloud o) { super(c, "look.db", null, 4); pics = p; cloud = o; }
+    Look(Context c, Pics p, Cloud o) { super(c, "look.db", null, 5); ctx = c.getApplicationContext(); pics = p; cloud = o; }
 
-    @Override public void onCreate(SQLiteDatabase d) { d.execSQL("create table look(id integer primary key, v text, d text)"); onUpgrade(d, 1, 4); }
-    @Override public void onUpgrade(SQLiteDatabase d, int a, int b) { d.execSQL("create table if not exists taken(id integer primary key, t integer)"); if (a < 3) d.execSQL("delete from look"); d.execSQL("create table if not exists same(a integer, b integer, n integer, primary key(a, b))"); }   // 3: photos also get topics, so look again
+    @Override public void onCreate(SQLiteDatabase d) { d.execSQL("create table look(id integer primary key, v text, d text)"); onUpgrade(d, 1, 5); }
+    @Override public void onUpgrade(SQLiteDatabase d, int a, int b) { d.execSQL("create table if not exists taken(id integer primary key, t integer)"); if (a < 3) d.execSQL("delete from look"); d.execSQL("drop table if exists same"); d.execSQL("create table if not exists pair(a integer, b integer, n integer, c integer, primary key(a, b))"); d.execSQL("create table if not exists judged(id integer primary key, what blob, q real, l real)"); }   // 3: photos also get topics, so look again
 
     String all() {
         JSONObject o = new JSONObject();
@@ -107,26 +108,55 @@ class Look extends SQLiteOpenHelper {
         return s;
     }
 
-    /** What's been compared so far: {"a:b": how many spots agree}. */
+    private Judge judge;
+    private final android.util.LruCache<Long, byte[]> subjects = new android.util.LruCache<>(400);
+
+    /** What the photo is of, judged once and remembered, with how good it looks. New answers also go in the list for the page. */
+    private byte[] subject(long id, JSONObject fresh) throws java.io.IOException, JSONException {
+        byte[] v = subjects.get(id);
+        if (v != null) return v;
+        try (Cursor c = getReadableDatabase().rawQuery("select what, q, l from judged where id=?", new String[]{String.valueOf(id)})) {
+            if (c.moveToFirst()) { v = c.getBlob(0); fresh.put(String.valueOf(id), new JSONArray().put(round(c.getDouble(1))).put(round(c.getDouble(2)))); }
+        }
+        if (v == null) {
+            if (judge == null) judge = new Judge(ctx);
+            Judge.Said s = judge.of(pics.load(id, Same.SIDE));
+            v = s.what;
+            ContentValues r = new ContentValues();
+            r.put("id", id); r.put("what", v); r.put("q", s.rating); r.put("l", s.light);
+            getWritableDatabase().insertWithOnConflict("judged", null, r, SQLiteDatabase.CONFLICT_REPLACE);
+            fresh.put(String.valueOf(id), new JSONArray().put(round(s.rating)).put(round(s.light)));
+        }
+        subjects.put(id, v);
+        return v;
+    }
+
+    /** What's been compared so far. p: {"a:b": [how many spots agree, how alike the subjects are]}, q: {id: [rating 1-10, light 0-1]} */
     String same() {
-        JSONObject o = new JSONObject();
-        try (Cursor c = getReadableDatabase().rawQuery("select a, b, n from same", null)) { while (c.moveToNext()) try { o.put(c.getLong(0) + ":" + c.getLong(1), c.getInt(2)); } catch (JSONException ignored) { } }
-        return o.toString();
+        JSONObject p = new JSONObject(), q = new JSONObject();
+        try (Cursor c = getReadableDatabase().rawQuery("select a, b, n, c from pair", null)) { while (c.moveToNext()) p.put(c.getLong(0) + ":" + c.getLong(1), new JSONArray().put(c.getInt(2)).put(c.getInt(3))); } catch (JSONException ignored) { }
+        try (Cursor c = getReadableDatabase().rawQuery("select id, q, l from judged", null)) { while (c.moveToNext()) q.put(c.getString(0), new JSONArray().put(round(c.getDouble(1))).put(round(c.getDouble(2)))); } catch (JSONException ignored) { }
+        try { return new JSONObject().put("p", p).put("q", q).toString(); } catch (JSONException e) { return "{}"; }
     }
 
     /** Compares pairs of photos, [a, b, a, b, ...], and tells the page every now and then. */
     void compare(long[] p, Compared told) {
         worker3.execute(() -> {
-            JSONObject o = new JSONObject();
+            JSONObject o = new JSONObject(), q = new JSONObject();
             long t = System.currentTimeMillis();
             for (int i = 0; i + 1 < p.length; i += 2) {
-                int n;
+                int n = 0, c = 0;
                 boolean keep = true;
-                try { n = p[i] < 0 && !cloud.freeNetwork() ? -1 : Same.score(spots(p[i]), spots(p[i + 1])); } catch (Cloud.Away e) { n = -1; } catch (Throwable e) { n = 0; }
-                if (n < 0) { keep = false; n = 0; }                 // out of reach: ask again another day
-                if (keep) { ContentValues v = new ContentValues(); v.put("a", p[i]); v.put("b", p[i + 1]); v.put("n", n); getWritableDatabase().insertWithOnConflict("same", null, v, SQLiteDatabase.CONFLICT_REPLACE); }
-                try { o.put(p[i] + ":" + p[i + 1], n); } catch (JSONException ignored) { }
-                if (i + 3 >= p.length || System.currentTimeMillis() - t > 1500) { told.some(o.toString()); o = new JSONObject(); t = System.currentTimeMillis(); }
+                try {
+                    if ((p[i] < 0 || p[i + 1] < 0) && !cloud.freeNetwork()) keep = false;            // out of reach: ask again another day
+                    else { c = Judge.alike(subject(p[i], q), subject(p[i + 1], q)); n = c < 45 ? 0 : Same.score(spots(p[i]), spots(p[i + 1])); }      // nothing in common: no need to look for spots
+                } catch (Cloud.Away e) { keep = false; } catch (Throwable e) { android.util.Log.w("DadsPhotos", "compare", e); }
+                if (keep) { ContentValues v = new ContentValues(); v.put("a", p[i]); v.put("b", p[i + 1]); v.put("n", n); v.put("c", c); getWritableDatabase().insertWithOnConflict("pair", null, v, SQLiteDatabase.CONFLICT_REPLACE); }
+                try { o.put(p[i] + ":" + p[i + 1], new JSONArray().put(n).put(c)); } catch (JSONException ignored) { }
+                if (i + 3 >= p.length || System.currentTimeMillis() - t > 1500) {
+                    try { told.some(new JSONObject().put("p", o).put("q", q).toString()); } catch (JSONException ignored) { }
+                    o = new JSONObject(); q = new JSONObject(); t = System.currentTimeMillis();
+                }
             }
         });
     }

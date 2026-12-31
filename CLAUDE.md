@@ -22,13 +22,17 @@ from his phone: fix it and ship a higher version.
 ## Where things are
 - `android/app/src/main/java/media/cj/photos`: `MainActivity` (the screen, and `Phone`, what the pages can ask for), `Pics` (reading
   photos), `Look` (faces, topics, sharpness, on the phone; answers in `look.db`), `Film` (videos), `Update`,
-  `Cloud` (his own OneDrive: sign-in in the browser, the list in `cloud.db`, small pictures, the recycle bin).
+  `Judge` (what a photo is of and how good it looks), `Cloud` (his own OneDrive: sign-in in the browser, the list in `cloud.db`, small pictures, the recycle bin).
 - `android/app/src/main/assets/ui`: the screens (`app.js`), remixes (`remix.js`), the eraser (`erase.js`). Face matching is
   `@vladmandic/face-api` (MIT), fetched by `get-face-model.sh`.
 - What he adds (names, tags, years, stories) is in the app's private `mine.json`. When its shape changes, old files must still open:
   `fresh()` in `app.js` fills in what's missing.
-- Similar shots: `Same.java` counts matching spots between two photos taken within five minutes; 30 or more is the same view
-  (`ENOUGH` in `app.js`), and the people must be the same too. Change it only with `tests/same.py` passing.
+- Similar shots, within five minutes of each other (`like()` in `app.js`). Same view: `Same.java` counts matching spots, 30 or more
+  (`ENOUGH`); change it only with `tests/same.py` passing. Same subject from another side: `Judge.java` compares what the photos are of, 0 to
+  100; 70 within a minute, 75 after, 80 with faces, and 62 to the group's first photo. The people must match too. In a report's `pairs`:
+  time, seconds apart, fingerprint difference / spots, subject.
+- Which one is kept: `score()` in `app.js`, out of 100. Sharpness and light are measured, faces come from ML Kit, and Picture is a model
+  trained on people's ratings. Models and where they came from: `assets/models/README.md`.
 - Report a problem (`Desk.java`): once Jason's one-time link has been opened on the phone, the words go to his C&J Media, whose fixer
   answers in the app (`server/photos_api.py` and `BUG-REPORTS.md` in his private repo z440-apps). The address and the phone's key come from
   that link; keep both out of this repository. Words only: a picture goes only by the phone's share list, which he sends himself.

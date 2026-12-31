@@ -35,12 +35,13 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     packagingOptions { resources { excludes += ["META-INF/*.kotlin_module"] } }
-    androidResources { noCompress "bin" }
+    androidResources { noCompress "bin", "tflite" }
 }
 
 dependencies {
     implementation "com.google.mlkit:face-detection:16.1.7"      // the bundled model: works with no internet
     implementation "com.google.mlkit:image-labeling:17.0.9"      // what's in a photo (beach, food, dog), also bundled
+    implementation "org.tensorflow:tensorflow-lite:2.16.1"       // runs the two models in assets/models
     implementation "androidx.media3:media3-transformer:1.4.1"
     implementation "androidx.media3:media3-effect:1.4.1"
     implementation "androidx.media3:media3-common:1.4.1"

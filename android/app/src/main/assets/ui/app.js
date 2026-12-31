@@ -101,7 +101,7 @@ window.fromPhone = (what, d) => {
     U.pairing = false; if (d.offer) { if (U.route !== 'report') R().day = [U.route, U.day, U.moment, U.big, U.tab]; U.play = null; U.open = null; go('report'); if ($('main').dataset.on) draw(); return; }
     if (d.done) { R().pic = false; toast('Connected. Your reports go straight there now.'); deskNews(); } else if (d.sorry) toast(d.sorry); if (U.route === 'report') draw(true); return;
   }
-  if (what === 'same') { Object.assign(SAME, d); asking = Math.max(0, asking - Object.keys(d).length); looked++; if (!asking) moreSame(); if (U.route === 'clean') later(); return; }
+  if (what === 'same') { Object.assign(SAME, d.p); Object.assign(RATED, d.q); asking = Math.max(0, asking - Object.keys(d.p).length); looked++; if (!asking) moreSame(); if (U.route === 'clean') later(); return; }
   if (what === 'snapped') { U.snap = d ? Date.now() : 0; go('report'); draw(); return; }
   if (what === 'dates') { WHEN = { ...WHEN, ...JSON.parse(Phone.dates()) }; load(); refresh(); return; }
   if (what === 'update') { refresh(); return; }
@@ -126,8 +126,9 @@ const isCam = (p) => /^DCIM\//i.test(p.path) && !/screenshot/i.test(p.path);
 const ham = (a, b) => { if (!a || !b) return 0; let n = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { n += x & 1; x >>= 1; } } return n; };
 const daysWithPhotos = () => { const d = []; for (const p of ALL) if (p.t && isCam(p)) { const k = dayOf(p.t); if (d[d.length - 1] !== k && !d.includes(k)) d.push(k); if (d.length >= 60) break; } return d; };
 const dayShots = (k) => ALL.filter((p) => p.t && isCam(p) && dayOf(p.t) === k).sort((a, b) => a.t - b.t || a.id - b.id);
-// SAME: how many spots two photos share, from the phone (Same.java). It still works when he steps, zooms or tilts between shots.
-let SAME = {}, WANT = {}, asking = 0;
+// SAME, from the phone: [how many spots two photos share (Same.java), how alike their subjects are, 0 to 100 (Judge.java)].
+// Spots mean the same view, even from a step away. Subjects still match when he walks around a dish and takes it from every side.
+let SAME = {}, RATED = {}, WANT = {}, asking = 0;
 const ENOUGH = 30, pairOf = (a, b) => Math.min(a.id, b.id) + ':' + Math.max(a.id, b.id);
 // The same background with someone else in front of it is a different picture. On average the faces must be
 // the same ones: from a step away they differ by up to 0.37, other people by 0.44 or more. In doubt, both photos stay.
@@ -140,16 +141,21 @@ function samePeople(a, b) {
 }
 function like(a, b) {
   const gap = Math.abs(a.t - b.t), h = (x) => A[x.id] && A[x.id].h, d = h(a) && h(b) ? ham(h(a), h(b)) : 64;
-  if ((gap <= 8000 && d <= 24) || (gap <= 180000 && d <= 14)) return true;
-  if (gap > 300000 || !h(a) || !h(b)) return false;
-  const k = pairOf(a, b), n = SAME[k]; if (n === undefined) { WANT[k] = [a, b]; return false; }
-  return n >= ENOUGH && samePeople(a, b);
+  if (!h(a) || !h(b) || gap > 300000) return false;
+  const k = pairOf(a, b), n = SAME[k]; if (n === undefined) WANT[k] = [a, b];
+  if ((gap <= 8000 && d <= 24) || (gap <= 180000 && d <= 14)) return true; if (n === undefined) return false;
+  if (n[0] >= ENOUGH) return samePeople(a, b);
+  // Tested on public photos of dishes from several sides: 70 finds nearly all of them, and pairs up 5 in 100 different ones. People
+  // look like other people to it, so photos with faces need more, and the faces must match too.
+  return n[1] >= (split(a).main.length || split(b).main.length ? 80 : gap <= 60000 ? 70 : 75) && samePeople(a, b);
 }
+// So a walk through a market can't chain one stall to the next, whatever joins must also be like the photo the group began with.
+function kin(first, p) { const k = pairOf(first, p), n = SAME[k]; if (n === undefined) { WANT[k] = [first, p]; return false; } return n[0] >= ENOUGH || n[1] >= 62; }
 // Shots in time order, put with an earlier one they look like. It looks back a few, as he may go back and forth.
 function groups(l) {
   const out = [], recent = [];
   for (const p of l) {
-    const m = recent.find((g) => g.slice(-3).some((q) => like(q, p)));
+    const m = recent.find((g) => { const o = g.slice(-3).filter((q) => like(q, p)); return o.length && (o.includes(g[0]) || o.some((q) => ham(A[q.id].h, A[p.id].h) <= 14) || kin(g[0], p)); });
     if (m) { m.push(p); recent.splice(recent.indexOf(m), 1); recent.unshift(m); } else { const g = [p]; out.push(g); recent.unshift(g); }
     if (recent.length > 4) recent.pop();
   }
@@ -158,7 +164,7 @@ function groups(l) {
 const moments = (k) => groups(dayShots(k));
 // Pairs nobody has compared yet. Faces come first, so samePeople() has something to go by.
 async function compare() {
-  if (asking) return; const l = Object.values(WANT).filter((x) => reach(x[0]) && reach(x[1])).slice(0, 400); WANT = {}; if (!l.length) return;
+  if (asking) return; const l = Object.values(WANT).filter((x) => reach(x[0]) && reach(x[1])).sort((x, y) => y[0].t - x[0].t).slice(0, 400); WANT = {}; if (!l.length) return;
   asking = l.length; await embed([...new Set(l.flat())]); Phone.compare(JSON.stringify(l.flatMap((x) => [Math.min(x[0].id, x[1].id), Math.max(x[0].id, x[1].id)])));
 }
 // Big faces are the people in the picture. Much smaller ones are people behind them.
@@ -180,7 +186,21 @@ function faults(p, m) {
   return out;
 }
 const bad = (p, m) => faults(p, m).reduce((t, f) => t + f[1], 0);
-const best = (m) => m.reduce((a, b) => { const x = bad(a, m), y = bad(b, m); return y < x || (y === x && crisp(b) > crisp(a)) ? b : a; });
+// Every shot gets a score out of 100, against the others of the same thing. Sharp and People are measured, Light too; Picture is how
+// people would rate it, from a model that learned from 250,000 rated photos (assets/models). The highest score is kept.
+function score(p, m) {
+  const r = RATED[p.id], top = Math.max(...m.map(crisp)), f = faults(p, m), n = Math.max(...m.map((x) => split(x).main.length)), pen = f.filter((x) => x[0] !== 'blur').reduce((t, x) => t + x[1], 0);
+  const o = { Sharp: top > 0 ? Math.sqrt(Math.min(1, crisp(p) / top)) : 1, Light: r ? r[1] : 0.7, Picture: r ? Math.max(0, Math.min(1, (r[0] - 3.2) / 2.8)) : 0.5 }; if (n) o.People = Math.max(0, 1 - pen / (3 + 2 * n));
+  const w = n ? { People: 50, Sharp: 20, Picture: 20, Light: 10 } : { Picture: 45, Sharp: 40, Light: 15 }; let t = Object.keys(w).reduce((x, k) => x + w[k] * o[k], 0); if (!n) t -= Math.min(8, pen * 4); if (f.some((x) => x[0] === 'blur')) t *= 0.6;
+  return { t: Math.max(1, Math.round(t)), raw: t, o, w };
+}
+const best = (m) => { if (m.length === 1) return m[0]; let w = m[0], s = -1; m.forEach((p) => { const x = score(p, m).raw; if (x > s + 1e-6) { w = p; s = x; } }); return w; };
+// Why this one lost to the one that's kept, in two or three words.
+function lost(p, m) {
+  const w = best(m), had = faults(w, m).map((x) => x[2]), f = faults(p, m).filter((x) => !had.includes(x[2])); if (f.length) return f[0][2]; const a = score(p, m), b = score(w, m), k = Object.keys(a.w).sort((x, y) => a.w[y] * (b.o[y] - a.o[y]) - a.w[x] * (b.o[x] - a.o[x]))[0];
+  return b.raw - a.raw < 1.5 ? 'Nearly as good' : { Sharp: 'Less sharp', Light: 'Poorer light', Picture: 'Weaker picture', People: 'People less good' }[k];
+}
+const marks = (p, m) => { const s = score(p, m); return `<div class="marks"><b>${s.t}<small> of 100</small></b>${Object.keys(s.w).map((k) => `<span><i>${k}</i><u style="--v:${Math.round(s.o[k] * 100)}%"></u></span>`).join('')}</div>`; };
 const keepOf = (m) => { const k = U.keep[m[0].id]; const s = k && k.filter((id) => m.some((p) => p.id === id)); return s && s.length ? s : [best(m).id]; };
 const unsure = (m) => m.length > 1 && !U.keep[m[0].id] && faults(best(m), m).some((f) => f[0] !== 'behind' && f[0] !== 'smile');
 
@@ -303,8 +323,8 @@ function big() {
   const n = { alike: 0, copies: 0, blur: 0, shots: 0 }; Object.keys(n).forEach((k) => { n[k] = bigList(k).length; });
   if (!n[U.big]) { const f = Object.keys(n).find((k) => n[k]); if (f) U.big = f; }
   const { k, page, out, all } = U.shown = bigPage(), done = M.cleared ? `<p>${count(M.cleared, 'photo')} cleared so far, ${mb(M.freed)}.</p>` : '';
-  const say = { alike: 'The best of each is marked Keeping. Tap a photo to keep or clear it.', copies: 'These are exact copies, and one of each stays. Tap any you want to keep.', blur: 'Tap the ones to clear. The rest stay.', shots: 'Tap the ones to clear. The rest stay.' }[k];
-  const body = !page.length ? `<div class="empty">${combed() < RAW.length ? 'Nothing to clear yet. More will show up as I go.' : 'All done. Your photos are tidy.'}</div>` : k === 'alike' ? page.map((m) => { const kk = keepOf(m); return `<section class="panel"><div class="row"><b style="flex:1">${new Date(m[0].t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b><button class="btn sm" data-a="bclose" data-id="${m[0].id}">Look closer</button><button class="btn sm" data-a="ball" data-id="${m[0].id}">Keep all</button></div><div class="strip">${m.map((p) => { const on = kk.includes(p.id), f = faults(p, m); return `<button class="tile" data-a="bkeep" data-m="${m[0].id}" data-id="${p.id}" aria-pressed="${on}"><span class="ph${on ? '' : ' dim'}"><img src="/t/${p.id}" alt="" loading="lazy">${on ? '<i class="tag">Keeping</i>' : ''}</span><span class="cap">${esc(on ? 'Keep' : f.length ? f[0][2] : 'Very similar')}</span></button>`; }).join('')}</div></section>`; }).join('') : `<div class="grid">${page.map((p) => tile(p, { a: 'bsel', sel: goes(k, p), cap: (goes(k, p) ? 'Clear' + (k === 'copies' ? ' from ' + p.folder : '') : line(p)) })).join('')}</div>${k === 'shots' || k === 'blur' ? '<div class="row"><button class="btn sm" data-a="bpage">Select all of these</button></div>' : ''}`;
+  const say = { alike: 'Each shot has a score out of 100, and the best is marked Keeping. Tap a photo to keep or clear it.', copies: 'These are exact copies, and one of each stays. Tap any you want to keep.', blur: 'Tap the ones to clear. The rest stay.', shots: 'Tap the ones to clear. The rest stay.' }[k];
+  const body = !page.length ? `<div class="empty">${combed() < RAW.length ? 'Nothing to clear yet. More will show up as I go.' : 'All done. Your photos are tidy.'}</div>` : k === 'alike' ? page.map((m) => { const kk = keepOf(m); return `<section class="panel"><div class="row"><b style="flex:1">${new Date(m[0].t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</b><button class="btn sm" data-a="bclose" data-id="${m[0].id}">Look closer</button><button class="btn sm" data-a="ball" data-id="${m[0].id}">Keep all</button></div><div class="strip">${m.map((p) => { const on = kk.includes(p.id), f = faults(p, m); return `<button class="tile" data-a="bkeep" data-m="${m[0].id}" data-id="${p.id}" aria-pressed="${on}"><span class="ph${on ? '' : ' dim'}"><img src="/t/${p.id}" alt="" loading="lazy">${on ? '<i class="tag">Keeping</i>' : ''}</span><span class="cap"><b>${score(p, m).t}</b> ${esc(p.id === best(m).id ? 'Best' : lost(p, m))}</span></button>`; }).join('')}</div></section>`; }).join('') : `<div class="grid">${page.map((p) => tile(p, { a: 'bsel', sel: goes(k, p), cap: (goes(k, p) ? 'Clear' + (k === 'copies' ? ' from ' + p.folder : '') : line(p)) })).join('')}</div>${k === 'shots' || k === 'blur' ? '<div class="row"><button class="btn sm" data-a="bpage">Select all of these</button></div>' : ''}`;
   return `${head('The big clean-up', ['go', 'home', 'Home'])}${done}${combBar()}${pills(Object.keys(BIG).map((x) => [x, BIG[x] + ' · ' + n[x].toLocaleString()]), k, 'btab')}${page.length ? `<p>${say}</p>` : ''}${body}<div class="dock">${note()}${page.length ? `<div class="bar"><b>${out.length ? 'Clear ' + out.length + ', ' + mb(out.reduce((t, p) => t + p.size, 0)) : 'Keep all of these'}${alsoOD(out)}</b><button class="btn pri" data-a="bdone"${U.busy ? ' disabled' : ''}>${out.length ? 'Clear and go on' : 'Next'}</button></div>` : ''}</div>${quick()}`;
 }
 function bigCard() {
@@ -473,14 +493,14 @@ function clean() {
   const m = U.moment !== null && ms.find((x) => x[0].id === U.moment);
   if (m) {
     const kept = keepOf(m), p = m.find((x) => x.id === U.look) || m.find((x) => x.id === kept[0]), on = kept.includes(p.id), f = faults(p, m), last = ms.indexOf(m) === ms.length - 1;
-    return `${head(new Date(m[0].t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), ['clist', '', 'All moments'])}<div class="cols"><div class="panel"><div class="shot"><img src="/p/${p.id}" alt="" style="aspect-ratio:auto;min-height:200px;max-height:58vh;object-fit:contain">${on ? '<i class="tag">Keeping</i>' : ''}</div><div class="why">${f.length ? f.map((x) => `<span class="no">${esc(x[2])}</span>`).join('') : '<span class="yes">Nothing wrong with this one</span>'}</div>
+    return `${head(new Date(m[0].t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), ['clist', '', 'All moments'])}<div class="cols"><div class="panel"><div class="shot"><img src="/p/${p.id}" alt="" style="aspect-ratio:auto;min-height:200px;max-height:58vh;object-fit:contain">${on ? '<i class="tag">Keeping</i>' : ''}</div>${m.length > 1 ? marks(p, m) : ''}<div class="why">${f.length ? f.map((x) => `<span class="no">${esc(x[2])}</span>`).join('') : m.length > 1 && p.id !== best(m).id ? `<span class="no">${esc(lost(p, m))}</span>` : `<span class="yes">${m.length > 1 ? 'Best of the ' + m.length : 'Nothing wrong with this one'}</span>`}</div>
 <div class="row">${on ? (kept.length > 1 ? '<button class="btn" data-a="cdrop">Don’t keep this one</button>' : `<b>${m.length > 1 ? 'You’re keeping this one' : 'Only photo of this moment, so it stays'}</b>`) : '<button class="btn pri" data-a="conly">Keep this one instead</button><button class="btn" data-a="calso">Keep both</button>'}${split(p).back.length ? `<button class="btn" data-a="erase" data-id="${p.id}">Remove who’s behind</button>` : ''}</div></div>
-<section class="sec"><h2>${m.length > 1 ? 'All ' + m.length + ' shots' : 'One shot'}</h2><div class="grid">${m.map((x) => { const kk = kept.includes(x.id), g = faults(x, m); return `<button class="tile${x.id === p.id ? ' on' : ''}" data-a="clook" data-id="${x.id}" aria-pressed="${x.id === p.id}"><span class="ph${kk ? '' : ' dim'}"><img src="/t/${x.id}" alt="">${kk ? '<i class="tag">Keeping</i>' : ''}</span><span class="cap">${esc(g.length ? g[0][2] : 'Looks good')}</span></button>`; }).join('')}</div><div class="row"><button class="btn pri" data-a="${last ? 'clist' : 'cnext'}">${last ? 'Done checking' : 'Next moment'}</button></div></section></div>`;
+<section class="sec"><h2>${m.length > 1 ? 'All ' + m.length + ' shots' : 'One shot'}</h2><div class="grid">${m.map((x) => { const kk = kept.includes(x.id), g = faults(x, m); return `<button class="tile${x.id === p.id ? ' on' : ''}" data-a="clook" data-id="${x.id}" aria-pressed="${x.id === p.id}"><span class="ph${kk ? '' : ' dim'}"><img src="/t/${x.id}" alt="">${kk ? '<i class="tag">Keeping</i>' : ''}</span><span class="cap">${m.length > 1 ? `<b>${score(x, m).t}</b> ${esc(x.id === best(m).id ? 'Best' : lost(x, m))}` : esc(g.length ? g[0][2] : 'Looks good')}</span></button>`; }).join('')}</div><div class="row"><button class="btn pri" data-a="${last ? 'clist' : 'cnext'}">${last ? 'Done checking' : 'Next moment'}</button></div></section></div>`;
   }
   const keep = ms.flatMap(keepOf), n = shots.length - keep.length; U.cshown = { day: k, keep, out: shots.filter((p) => !keep.includes(p.id)).map((p) => p.id) }; const eye = ms.filter(unsure).length;
   return `${title}${nav}<p style="font-size:19px">${count(shots.length, 'photo')}, ${count(ms.length, 'moment')}. The best of each is picked below.${eye ? ` ${eye === 1 ? 'One needs' : eye + ' need'} your eye.` : ''}</p>${note()}
 <div class="moments">${ms.map((x) => { const kk = keepOf(x), p = x.find((y) => y.id === kk[0]), u = unsure(x), f = faults(p, x); return `<button class="moment${u ? ' ask' : ''}" data-a="cgo" data-id="${x[0].id}"><span class="ph"><img src="/t/${p.id}" alt="">${u ? '<i class="tag">Take a look</i>' : ''}</span><b>${new Date(x[0].t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</b><span class="cap">Keeping ${kk.length} of ${x.length}</span><span class="cap">${esc(x.length === 1 ? 'Only one, so it stays' : f.length ? f[0][2] : 'Looks good')}</span></button>`; }).join('')}</div>
-<section class="sec"><h2>What makes a good photo?</h2><div class="row">${CARES.map((c) => `<button class="pill" data-a="care" data-d="${c[0]}" aria-pressed="${M.care[c[0]]}">${c[1]}</button>`).join('')}</div></section>${quick()}
+<section class="sec"><h2>What makes a good photo?</h2><p>Each shot is scored out of 100 against the others of the same thing: how sharp it is, its light, how good the picture looks, and the people in it. Tap what matters to you.</p><div class="row">${CARES.map((c) => `<button class="pill" data-a="care" data-d="${c[0]}" aria-pressed="${M.care[c[0]]}">${c[1]}</button>`).join('')}</div></section>${quick()}
 <div class="dock"><div class="bar"><b>Keep ${keep.length}, clear ${n}${alsoOD(shots.filter((p) => !keep.includes(p.id)))}</b><button class="btn pri" data-a="cdone"${U.busy ? ' disabled' : ''}>${n ? 'Clean up' : 'Done'}</button></div></div>`;
 }
 
@@ -750,7 +770,7 @@ function start() {
   if (!M) { M = fresh(); try { const s = Phone.mineRead(); if (s) M = Object.assign(fresh(), JSON.parse(s)); } catch (e) { toast('Your names and stories couldn’t be read.'); } }
   const a = Phone.access();
   if (a === 'none') { $('main').innerHTML = `<div class="setup"><h1>Your photos, made easy</h1><p>Clean up the day’s photos, tell their stories, find anyone, and play them with your music.</p><p>Your photos stay yours. The app goes online to update itself, and to your own OneDrive if you connect it. Nothing goes anywhere else unless you send it.</p><button class="btn pri" data-a="allow">Let it see my photos</button><button class="link" data-a="settings">I said no before. Open settings</button></div>`; $('main').dataset.on = ''; document.querySelector('.nav').style.display = 'none'; return; }
-  document.querySelector('.nav').style.display = ''; $('main').dataset.on = '1'; try { A = JSON.parse(Phone.looks()); SAME = JSON.parse(Phone.same()); WHEN = JSON.parse(Phone.dates()); } catch (e) { A = A || {}; } load(); match(); draw();
+  document.querySelector('.nav').style.display = ''; $('main').dataset.on = '1'; try { A = JSON.parse(Phone.looks()); { const s = JSON.parse(Phone.same()); SAME = s.p || {}; RATED = s.q || {}; } WHEN = JSON.parse(Phone.dates()); } catch (e) { A = A || {}; } load(); match(); draw();
   if (a === 'some') toast('You shared only some photos. Allow all in Settings to see the rest.');
   if (cloud().on) Phone.cloudSync(); deskNews(); if (desk().offer) { R().day = ['home']; go('report'); draw(); }
   const k = daysWithPhotos().find((d) => !M.clean[d]); if (!(k && lookAt(dayShots(k), k))) afterLook();      // get today's ready
