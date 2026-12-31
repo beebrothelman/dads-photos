@@ -10,7 +10,7 @@ the app's version, and only when you tap Send.
 
 ## Install it once
 On the phone, open the [latest release](../../releases/latest), download `dads-photos.apk` and open it. The app then keeps itself up
-to date over Wi-Fi. Android 11 or newer.
+to date: changes to the screens are there the next time it opens, and the rare bigger change comes over Wi-Fi. Android 11 or newer.
 
 ## Change it
 Step by step, for someone who has never done this: [DAD.md](DAD.md).

@@ -104,7 +104,7 @@ window.fromPhone = (what, d) => {
   if (what === 'same') { Object.assign(SAME, d.p); Object.assign(RATED, d.q); asking = Math.max(0, asking - Object.keys(d.p).length); looked++; if (!asking) moreSame(); if (U.route === 'clean') later(); return; }
   if (what === 'snapped') { U.snap = d ? Date.now() : 0; go('report'); draw(); return; }
   if (what === 'dates') { WHEN = { ...WHEN, ...JSON.parse(Phone.dates()) }; load(); refresh(); return; }
-  if (what === 'update') { if (d && d.pct) { const t = $('updsay'); if (t) t.textContent = updateSay()[0]; return; } if (U.asked4) { const u = upd(); if (u.state === 'none') { U.asked4 = false; toast('You have the newest version.'); } else if (u.state !== 'look') U.asked4 = false; } refresh(); return; }
+  if (what === 'update') { if (d && d.pct) { const t = $('updsay'); if (t) t.textContent = updateSay()[0]; return; } if (U.asked4) { const u = upd(); if (u.state === 'none') { U.asked4 = false; if (!u.screens) toast('You have the newest version.'); } else if (u.state !== 'look') U.asked4 = false; } refresh(); return; }
   if (what === 'access') { start(); return; }
   if (what === 'back') { if (Phone.access() !== 'none') { load(); refresh(); deskNews(); sendNotes(); if (cloud().on) Phone.cloudSync(); } else start(); return; }
   if (what === 'stopped') { Remix.rest(); if (U.play) { U.play.on = false; tick(); draw(true); } return; }
@@ -439,6 +439,7 @@ function updateCard() {
 /** What the bottom of Home says about updates: [words, button, what it does]. */
 function updateSay(u = upd()) {
   const n = u.next ? `Version ${u.next}` : 'The new version', size = u.mb ? ` (${u.mb} MB)` : '';
+  if (u.screens) return [`Version ${u.screens} is here. You’ll have it next time you open the app.`, 'Use it now', 'newscreens'];
   if (u.going) return ['Getting the update ready. Android will ask you in a moment.'];
   if (u.ready) return [`${n} is ready. It goes in when you close the app.`, 'Update now', 'updatenow'];
   if (u.state === 'get') return [`Getting ${n.toLowerCase()}${u.pct ? `, ${u.pct}%` : ''}. You can close the app.`];
@@ -816,7 +817,7 @@ const ACT = {
     Phone.report(reportWords(), !!U.snap && r.pic); const d = r.day; U.rep = { kind: '', text: '', pic: true, from: '', day: d }; },
   odin: () => { Phone.cloudIn(); return false; }, odno: () => { M.noOD = true; save(); }, odboth: () => { M.both = !M.both; save(); }, odsync: () => { U.away = false; U.od = { syncing: true }; Phone.cloudSync(); },
   odout: () => { Phone.look('[]'); Phone.cloudOut(); U.od = null; U.odn = 0; U.scan = null; M.noOD = true; save(); load(); match(); toast('Disconnected. Nothing in your OneDrive was changed.'); },
-  letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { Phone.updateNow(); return false; }, updateget: () => { U.asked4 = true; Phone.getUpdate(false); return false; }, updateany: () => { Phone.getUpdate(true); return false; },
+  letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { Phone.updateNow(); return false; }, newscreens: () => { if (typedStory()) toast('Saved.'); Phone.newScreens(); return false; }, updateget: () => { U.asked4 = true; Phone.getUpdate(false); return false; }, updateany: () => { Phone.getUpdate(true); return false; },
   allow: () => { Phone.askAccess(); return false; }, settings: () => { Phone.appSettings(); return false; },
   go: (d) => go(d.r), more: () => { U.more += PAGE; }, clear: () => { U.q = ''; U.more = PAGE; }, folder: (d) => { const p = BY.get(+d.id); U.q = p.folder; U.more = PAGE; },
   undo: async () => { const f = U.undo; if (f) await f(); },
@@ -885,4 +886,6 @@ function start() {
   if (cloud().on) Phone.cloudSync(); deskNews(); sendNotes(); if (desk().offer) { R().day = ['home']; go('report'); draw(); }
   const k = daysWithPhotos().find((d) => !M.clean[d]); if (!(k && lookAt(dayShots(k), k))) afterLook();      // get today's ready
 }
+window.idle = () => U.route === 'home' && U.open === null && !U.full && !U.erase && !U.play && !U.q;      // nothing half done that loading again would lose
 start();
+if (Phone.started) Phone.started();       // tells the app these screens work. Until then they're on trial: see Screens.java

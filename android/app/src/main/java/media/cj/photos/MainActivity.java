@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Phone(), "Phone");
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         setContentView(web);
-        web.loadUrl(HOME);
+        openScreens();
         if (s == null) signedIn(getIntent());
     }
 
@@ -110,8 +110,27 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() { Update.tell = o -> { }; Update.held = () -> false; look.stop(); film.stop(); quiet(); web.destroy(); super.onDestroy(); }
     private volatile long left;
     private volatile boolean elsewhere;                   // we opened another app or a phone screen, and he's coming back
+    /** Loads the page, with newer screens if some have come. If they haven't started after a while on screen, the last good ones come back. */
+    private void openScreens() {
+        Screens.choose(this);
+        web.clearCache(false);
+        web.loadUrl(HOME);
+        if (Screens.trial(this)) watch(Screens.code(), 0);
+    }
+    private void watch(int code, int seconds) {
+        web.postDelayed(() -> {
+            if (Screens.code() != code || !Screens.trial(this)) return;
+            int s = Update.onScreen ? seconds + 5 : seconds;
+            if (s < 45) { watch(code, s); return; }
+            Screens.back(this);
+            openScreens();
+        }, 5000);
+    }
+
     @Override protected void onStart() {
         super.onStart();
+        // Away for a while, and in the middle of nothing: a good moment for new screens.
+        if (left > 0 && SystemClock.elapsedRealtime() - left > 5 * 60_000L && !film.busy() && waiting.isEmpty() && !elsewhere && Screens.waiting(this) > 0) web.evaluateJavascript("window.idle ? idle() : true", v -> { if (!"false".equals(v)) openScreens(); });
         Update.onScreen = true;
         elsewhere = false;
         Update.daily(this);
@@ -162,7 +181,7 @@ public class MainActivity extends Activity {
                     case "report": return ok("image/jpeg", new java.io.FileInputStream(Report.file(MainActivity.this)), false);
                     case "ui": {
                         String path = String.join("/", p);
-                        return ok(type(path), getAssets().open(path), false);
+                        return ok(type(path), Screens.open(MainActivity.this, path.substring(3)), false);
                     }
                     default: { byte[] b = picture(p); if (b != null) return photo(b); }
                 }
@@ -267,6 +286,9 @@ public class MainActivity extends Activity {
         }
         /** {version, allowed: may update itself, ready: a new version waits, ask: Android wants a tap for it} */
         @JavascriptInterface public String update() { return Update.status(getApplicationContext()).toString(); }
+        @JavascriptInterface public void started() { Screens.started(getApplicationContext()); }
+        /** He tapped the button to use the new screens now. */
+        @JavascriptInterface public void newScreens() { runOnUiThread(MainActivity.this::openScreens); }
         /** Look now, or carry on now. any: also over mobile data, because he tapped a button that said so. */
         @JavascriptInterface public void getUpdate(boolean any) { new Thread(() -> Update.check(getApplicationContext(), any)).start(); }
         @JavascriptInterface public void letUpdate() { go(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), "Couldn't open that setting."); }

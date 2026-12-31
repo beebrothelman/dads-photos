@@ -37,4 +37,13 @@ for i in $(seq 1 20); do [ "$(V)" = "$B" ] && break; sleep 3; done
 # A bad download must never go in.
 echo "{\"code\": $((B + 1)), \"version\": \"bad\", \"sha256\": \"0000\"}" > serve/version.json; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity >/dev/null; for i in $(seq 1 45); do adb logcat -d -s DadsPhotos | grep -q "didn't match" && break; sleep 4; done; adb shell input keyevent 3; sleep 15
 [ "$(V)" = "$B" ] && adb logcat -d -s DadsPhotos | grep -q "didn't match" && echo "PASS refuses a damaged download" || echo "FAIL damaged download"
-adb logcat -d -s DadsPhotos | grep -i update | tail -40
+# Only the screens changed: they come on their own, and nothing is installed.
+said() { for i in $(seq 1 "$2"); do adb logcat -d -s DadsPhotos | grep -q "$1" && return 0; sleep 3; done; return 1; }
+serve() { cp "$2.zip" serve/screens.zip; echo "{\"code\": $1, \"version\": \"s$1\", \"sha256\": \"0000\", \"screens\": {\"file\": \"screens.zip\", \"needs\": $A, \"signature\": \"$(cat "$3.sig")\"}}" > serve/version.json; }
+again() { adb shell am force-stop $P; open; }
+G=$((B + 2)); serve $G out/screens out/screens; adb logcat -c; again; said "screens $G are here" 20; again
+said "screens $G are good" 20 && [ "$(V)" = "$B" ] && echo "PASS new screens, nothing installed" || echo "FAIL new screens"
+serve $((G + 1)) test-build/broken test-build/broken; adb logcat -c; again; said "screens $((G + 1)) are here" 20; again
+said "screens $((G + 1)) didn't start, so $G again" 40 && said "screens $G started" 10 && echo "PASS screens that don't start are taken back" || echo "FAIL broken screens"
+serve $((G + 2)) test-build/broken out/screens; adb logcat -c; again; said "aren't signed" 20 && ! adb logcat -d -s DadsPhotos | grep -q "screens $((G + 2)) are here" && echo "PASS refuses screens signed by anyone else" || echo "FAIL signature"
+adb logcat -d -s DadsPhotos | grep -iE "update|screens" | tail -60

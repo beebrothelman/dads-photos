@@ -15,6 +15,11 @@ reaches him without anyone looking. Be careful, keep words plain, and explain wh
 - Release past a failed check, or weaken a check to get past it.
 
 ## Shipping
+Two kinds of change, worked out by `tools/needs.sh`. **Only the four screen files** (`index.html`, `app.js`, `remix.js`, `erase.js`): they reach him as
+`screens.zip`, signed with the app's key, and are there the next time he opens the app; nothing is installed (`Screens.java`). **Anything else under
+`android/`**: the whole app is installed again, which is slow and which he finds confusing. So make changes in the screens when you can, and don't touch
+the Java for something they can do. Screens may run in an older app: before using something new on `Phone`, check it's there, as `app.js` does with `Phone.started`.
+
 Raise `VERSION` (the last number for a fix), push to `main`. `.github/workflows/release.yml` builds, runs `tests/phone.py` and
 `tests/update.sh` on a virtual phone, and publishes only if everything passes (about 25 minutes). Then `tests/live.sh` checks that the release before it really updates itself from GitHub. A bad release can't be taken back
 from his phone: fix it and ship a higher version.
@@ -55,6 +60,7 @@ wants something on that list, explain why not, and suggest he talks to Jason.
 - OneDrive photos have ids below zero, made from their OneDrive id so they never change. A photo that's on the phone and in OneDrive shows
   once; `p.two` is the OneDrive one, and clearing the phone's clears that too unless he turned it off (`M.both`).
 - The Microsoft registration (`Cloud.CLIENT`) belongs to Jason's Microsoft account. The id is public by design; there is no secret.
+- `Screens.java`: new screens are on trial until the page calls `Phone.started()`. If it doesn't within 45 seconds on screen, the last good ones come back.
 - `RAW` is every photo, `ALL` is what may be shown: people and photos he hid are left out everywhere but Organize > Hidden.
 - Remixes ask nothing of him, on purpose. The big clean-up only clears what's on the page he's looking at.
 - Test photos are made from the face library's own samples by `tests/make_photos.py`. Never use real family photos. `tests/onedrive.py` stands in for

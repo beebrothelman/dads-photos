@@ -19,6 +19,7 @@ jobs:
       - name: Make room (the virtual phone needs 8 GB)
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }          # tools/needs.sh compares with the releases before
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
@@ -41,8 +42,11 @@ jobs:
           gradle --no-daemon :app:assembleRelease :app:assembleDebug
           cp $O/release/app-release.apk ../out/dads-photos.apk; cp $O/debug/app-debug.apk ../test-build/test.apk
           gradle --no-daemon :app:assembleDebug -Pbump=1; cp $O/debug/app-debug.apk ../test-build/next.apk      # what it updates itself to
+          cd ..; U=android/app/src/main/assets/ui          # the screens on their own, signed: see Screens.java
+          pack() { (cd "$1" && zip -qX - index.html app.js remix.js erase.js) > "$2.zip"; java tools/Sign.java "$APP_KEYSTORE" "$2.zip" > "$2.sig"; ls -l "$2.zip"; }
+          pack $U out/screens; cp -r $U broken; echo 'throw new Error("made to fail");' | cat - $U/app.js > broken/app.js; pack broken test-build/broken; rm -r broken
           rm -f "$APP_KEYSTORE"
-          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" verify --print-certs ../out/dads-photos.apk | grep "SHA-256 digest"
+          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" verify --print-certs out/dads-photos.apk | grep "SHA-256 digest"
       - name: Test photos and a test song
         run: |
           pip install --quiet pillow numpy websocket-client
@@ -87,8 +91,8 @@ jobs:
           V=$(cat VERSION); if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already out. Raise VERSION to ship."; exit 0; fi
           OLD=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
           C=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}'); S=$(sha256sum out/dads-photos.apk | cut -d' ' -f1)
-          printf '{"code": %s, "version": "%s", "apk": "dads-photos.apk", "sha256": "%s"}\n' "$C" "$V" "$S" > version.json; cat version.json
-          gh release create "v$V" out/dads-photos.apk version.json --title "Dad's Photos $V" --notes "$(git log -1 --format=%B)" --latest
+          printf '{"code": %s, "version": "%s", "apk": "dads-photos.apk", "sha256": "%s", "screens": {"file": "screens.zip", "needs": %s, "signature": "%s"}}\n' "$C" "$V" "$S" "$(tools/needs.sh)" "$(cat out/screens.sig)" > version.json; cat version.json
+          gh release create "v$V" out/dads-photos.apk out/screens.zip version.json --title "Dad's Photos $V" --notes "$(git log -1 --format=%B)" --latest
           [ -n "$OLD" ] && echo "shipped=$OLD" >> "$GITHUB_OUTPUT" || true
   # The real thing: the release before this one, as it is on his phone, has to find this one on GitHub and install it by itself.
   live:

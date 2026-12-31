@@ -70,7 +70,7 @@ final class Update {
     static JSONObject status(Context c) {
         SharedPreferences p = prefs(c);
         try {
-            return new JSONObject().put("version", BuildConfig.VERSION_NAME).put("allowed", allowed(c)).put("ready", ready(c) > 0).put("ask", ask(c))
+            return new JSONObject().put("version", Screens.version(c)).put("screens", Screens.waitingName(c)).put("allowed", allowed(c)).put("ready", ready(c) > 0).put("ask", ask(c))
                     .put("next", wanted(c) ? p.getString("next", "") : "").put("state", state).put("pct", pct()).put("mb", total >> 20)
                     .put("full", p.getBoolean("full", false)).put("going", going()).put("trouble", p.getString("trouble", "")).put("stuck", wanted(c) && System.currentTimeMillis() - p.getLong("since", Long.MAX_VALUE) > 24 * 3600_000L);
         } catch (JSONException e) { return new JSONObject(); }
@@ -109,6 +109,8 @@ final class Update {
                 String moved = v.optString("home");
                 if (moved.startsWith("https://") && moved.endsWith("/")) prefs(c).edit().putString("home", moved).apply();
                 int code = v.getInt("code");
+                JSONObject sc = v.optJSONObject("screens");
+                if (sc != null && code > BuildConfig.VERSION_CODE && sc.getInt("needs") <= BuildConfig.VERSION_CODE) return screens(c, home, code, v.optString("version"), sc);
                 File part = new File(c.getFilesDir(), "update-" + code + ".part");
                 File[] old = c.getFilesDir().listFiles((d, n) -> n.startsWith("update-") && n.endsWith(".part") && !n.equals(part.getName()));
                 if (old != null) for (File f : old) f.delete();
@@ -131,6 +133,19 @@ final class Update {
             } catch (Exception e) { Log.i(TAG, "update check: " + e); now("retry"); }
             return ready(c) > 0;
         }
+    }
+
+    /** Only the screens changed, so the app needn't be installed again. They're small enough for any connection. */
+    private static boolean screens(Context c, String home, int code, String version, JSONObject sc) throws Exception {
+        if (code > Screens.code() && code != Screens.waiting(c) && !Screens.refused(c, code)) {
+            byte[] zip = bytes(home + sc.optString("file", "screens.zip"));
+            Screens.keep(c, code, version, zip, sc.getString("signature"));
+        }
+        file(c).delete();                                              // an older whole app that was waiting isn't needed any more
+        prefs(c).edit().remove("ready").remove("ask").remove("want").apply();
+        state = "none";
+        tell.accept(null);
+        return false;
     }
 
     private static class Wait extends Exception { Wait(String s) { super(s); } }
