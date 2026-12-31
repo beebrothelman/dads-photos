@@ -19,6 +19,15 @@ Raise `VERSION` (the last number for a fix), push to `main`. `.github/workflows/
 `tests/update.sh` on a virtual phone, and publishes only if everything passes (about 25 minutes). Then `tests/live.sh` checks that the release before it really updates itself from GitHub. A bad release can't be taken back
 from his phone: fix it and ship a higher version.
 
+If this session can't push to `main`, push a branch, open a pull request, and merge it once its checks pass and he has said to release. The merge ships it.
+
+## Who's asking
+Jason and his dad both work on this, each with his own Claude, and so may Jason's bug fixer. Start with `git pull`, and read the last few commits.
+If it's his dad, or you can't tell: he isn't a programmer and wants it short. Ask at most one question at a time, in plain words, with no code, file
+names or git terms. Show him a picture of the screen when the look changes. Do the committing, version and release yourself once he says yes, then
+tell him the version number to look for at the bottom of Home. His setup steps are in `DAD.md`. Everything under Never holds whoever asks. If he
+wants something on that list, explain why not, and suggest he talks to Jason.
+
 ## Where things are
 - `android/app/src/main/java/media/cj/photos`: `MainActivity` (the screen, and `Phone`, what the pages can ask for), `Pics` (reading
   photos), `Look` (faces, topics, sharpness, on the phone; answers in `look.db`), `Film` (videos), `Update`,

@@ -13,6 +13,8 @@ On the phone, open the [latest release](../../releases/latest), download `dads-p
 to date over Wi-Fi. Android 11 or newer.
 
 ## Change it
+Step by step, for someone who has never done this: [DAD.md](DAD.md).
+
 Ask Claude: connect this repository and say what you'd like to be different. Raise `VERSION` and push to `main`: the app is built and
 tried on a virtual phone, and if every check passes it's released and the phone updates itself, usually within a day. `CLAUDE.md` has
 what Claude needs to know.
