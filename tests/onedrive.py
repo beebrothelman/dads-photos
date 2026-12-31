@@ -5,6 +5,7 @@ from PIL import Image, ImageFilter
 D = sys.argv[1]; PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8098; HOST = f'http://10.0.2.2:{PORT}'
 CLIENT = 'c456c19c-5777-417f-8826-1d639e43563c'
 items, data, bin_, codes, log = {}, {}, {}, {}, []; keys = {'access': '', 'refresh': '', 'n': 0}; busy = {'thumb': 3, 'batch': 1}; off = {'down': False, 'revoked': False}
+desk = {'key': '', 'items': []}
 changes = []                      # item ids in the order they changed
 def folder(i, name, up): items[i] = {'id': i, 'name': name, 'size': 0, 'folder': {'childCount': 1}, 'parentReference': {'id': up}}; changes.append(i)
 def photo(i, name, up, b, taken=None, mime='image/jpeg'):
@@ -36,6 +37,16 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(s.path); p, q = urllib.parse.unquote(u.path), dict(urllib.parse.parse_qsl(u.query)); log.append(f'{s.command} {p}')
         if p == '/test': return s.out(200, {'bin': sorted(bin_), 'log': log[-400:], 'refreshed': keys['n']})
         if p == '/test/set': off.update({k: v == '1' for k, v in q.items() if k in off}); keys['access'] = keys['access'] if q.get('expire') != '1' else 'gone'; return s.out(200, {})
+        # And a pretend C&J Media, for Report a problem.
+        if p == '/api/photos/pair': f = json.loads(body); log.append('PAIR ' + json.dumps(f)); return s.out(200, {'key': 'desk-key'}) if f['code'] == 'abcdefghjk' and not desk['key'] and not desk.update(key='desk-key') else s.out(404, {'detail': 'That link has been used or is too old. Ask Jason for a new one.'})
+        if p.startswith('/api/photos/bugs'):
+            if off['down']: s.close_connection = True; s.connection.close(); return
+            if s.headers.get('x-photos-key') != desk['key'] or not desk['key']: return s.out(404, {'detail': 'Not Found'})
+            if s.command == 'GET': return s.out(200, {'items': desk['items'][::-1]})
+            f = json.loads(body); log.append('REPORT ' + p + ' ' + json.dumps(f))
+            if p.endswith('/answer'): desk['items'][-1].update(status='fixed', question='', reply='Both signs are grouped now.'); return s.out(200, {'ok': True})
+            desk['items'].append({'id': 'b%d' % (len(desk['items']) + 1), 'at': int(time.time()), 'kind': f['kind'], 'title': '', 'text': f['text'], 'status': 'asking', 'question': 'Which day was it?', 'reply': ''}); return s.out(200, {'ok': True, 'id': 'b1'})
+        if p == '/test/unlink': desk.update(key=''); return s.out(200, {})
         if off['down']: s.close_connection = True; s.connection.close(); return
         if p == '/login/authorize':
             assert q['client_id'] == CLIENT and q['redirect_uri'] == 'media.cj.photos://signin' and q['code_challenge_method'] == 'S256' and q['response_type'] == 'code' and 'offline_access' in q['scope']

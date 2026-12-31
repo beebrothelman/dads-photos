@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private Pics pics;
     private Cloud cloud;
+    private Desk desk;
     private Look look;
     private Film film;
     private MediaPlayer music;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle s) {
         super.onCreate(s);
         cloud = new Cloud(this);
+        desk = new Desk(this);
         pics = new Pics(this, cloud);
         look = new Look(this, pics, cloud);
         film = new Film(this, pics);
@@ -80,7 +82,7 @@ public class MainActivity extends Activity {
         w.setAllowFileAccess(false);
         w.setAllowContentAccess(false);
         w.setMediaPlaybackRequiresUserGesture(false);
-        w.setBlockNetworkLoads(true);            // the pages can't reach the internet at all; only Update.java and Cloud.java go online
+        w.setBlockNetworkLoads(true);            // the pages can't reach the internet at all; only Update.java, Cloud.java and Desk.java go online
         web.setWebViewClient(new Pages());
         web.addJavascriptInterface(new Phone(), "Phone");
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
@@ -95,6 +97,7 @@ public class MainActivity extends Activity {
         Uri u = i == null ? null : i.getData();
         if (u == null || !"media.cj.photos".equals(u.getScheme())) return;
         i.setData(null);
+        if ("report".equals(u.getHost())) { if (desk.offer(u)) tell("desk", obj("offer", desk.host())); return; }
         new Thread(() -> {
             String sorry = cloud.cameBack(u);
             if (sorry.equals("old")) return;
@@ -326,6 +329,17 @@ public class MainActivity extends Activity {
                 i.setClipData(android.content.ClipData.newRawUri("", Report.uri()));
             }
             go(Intent.createChooser(i, "Send to Jason"), "Couldn't open your messages.");
+        }
+        /** {on: reports go straight to Jason's C&J Media, offer: an opened link that waits for his yes} */
+        @JavascriptInterface public String desk() { return obj("on", desk.on(), "offer", desk.host()).toString(); }
+        @JavascriptInterface public void deskYes() { new Thread(() -> { String s = desk.yes(); tell("desk", obj("done", s.isEmpty(), "sorry", s)); }).start(); }
+        @JavascriptInterface public void deskNo() { desk.no(); }
+        @JavascriptInterface public void deskAsk(String what, String json, String token) {
+            new Thread(() -> {
+                try { tell("did", obj("token", token, "ok", true, "r", desk.ask(what, json.isEmpty() ? null : new JSONObject(json)))); }
+                catch (Desk.Said e) { tell("did", obj("token", token, "ok", false, "sorry", e.getMessage(), "code", e.code)); }
+                catch (Exception e) { Log.i("DadsPhotos", "desk: " + e); tell("did", obj("token", token, "ok", false, "sorry", "")); }
+            }).start();
         }
         @JavascriptInterface public String phone() { return Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE; }
         @JavascriptInterface public void saveFaces(String id, String json) { look.saveFaces(Long.parseLong(id), json); }

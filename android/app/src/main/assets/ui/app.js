@@ -18,7 +18,7 @@ let WHEN = {};                                        // dates read from the pho
 // RAW is every photo on the phone; ALL is what may be shown (RAW without hidden people and photos). Screens use ALL.
 let RAW = [], ALL = [], BY = new Map(), A = {}, M = null;       // photos, by id, what the phone saw in them, what the person added
 const AUTO = {};                                      // faces we matched ourselves: "id:n" -> name
-const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0, both: true, noOD: false });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
+const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0, both: true, noOD: false, saw: {} });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
 const U = { route: 'home', q: '', decade: '', more: PAGE, open: null, list: [], moving: false, naming: false, person: '', tab: 'all', sel: [], picking: false, pick: [], year: 1985, day: '', moment: null, look: null, keep: {}, scan: null, faces: null, film: null, vid: { kind: '', choice: '', off: {}, title: '', ids: null }, play: null, erase: null, note: null, undo: null, busy: false, otag: '', tagging: false, big: 'alike', bsel: {}, stop: false, pace: null, away: false, od: null };
 let looked = 0, saves = 0;
 const save = () => { saves++; if (!Phone.mineSave(JSON.stringify(M))) toast('Your phone is full, so that wasn’t saved.'); };
@@ -97,12 +97,16 @@ window.fromPhone = (what, d) => {
   if (what === 'away') { U.away = true; U.scan = null; U.asked = ''; match(); if (!comb()) refresh(); return; }
   if (what === 'cloudin') { if (d.ok) { M.noOD = false; save(); U.away = false; toast('OneDrive is connected. Reading your photos.'); refresh(); } else { if (d.sorry) toast(d.sorry); refresh(); } return; }
   if (what === 'cloud') { U.od = d; if (d.n !== U.odn || d.changed || !d.syncing) { U.odn = d.n; load(); match(); } if (!d.syncing && !d.sorry) { U.away = false; if (!U.scan) afterLook(); } refresh(); return; }
+  if (what === 'desk') {
+    U.pairing = false; if (d.offer) { if (U.route !== 'report') R().day = [U.route, U.day, U.moment, U.big, U.tab]; U.play = null; U.open = null; go('report'); if ($('main').dataset.on) draw(); return; }
+    if (d.done) { R().pic = false; toast('Connected. Your reports go straight there now.'); deskNews(); } else if (d.sorry) toast(d.sorry); if (U.route === 'report') draw(true); return;
+  }
   if (what === 'same') { Object.assign(SAME, d); asking = Math.max(0, asking - Object.keys(d).length); looked++; if (!asking) moreSame(); if (U.route === 'clean') later(); return; }
   if (what === 'snapped') { U.snap = d ? Date.now() : 0; go('report'); draw(); return; }
   if (what === 'dates') { WHEN = { ...WHEN, ...JSON.parse(Phone.dates()) }; load(); refresh(); return; }
   if (what === 'update') { refresh(); return; }
   if (what === 'access') { start(); return; }
-  if (what === 'back') { if (Phone.access() !== 'none') { load(); refresh(); if (cloud().on) Phone.cloudSync(); } else start(); return; }
+  if (what === 'back') { if (Phone.access() !== 'none') { load(); refresh(); deskNews(); if (cloud().on) Phone.cloudSync(); } else start(); return; }
   if (what === 'stopped') { Remix.rest(); if (U.play) { U.play.on = false; tick(); draw(true); } return; }
   if (what === 'song') { M.song = d; save(); if (Remix.on) { Remix.song(d.name); Phone.play(d.uri); Remix.wake(); return; } draw(true); return; }
   if (what === 'heard') { const t = $('story'); if (t) { t.value = (t.value.trim() ? t.value.trim() + ' ' : '') + d; } return; }
@@ -391,7 +395,7 @@ function find(q) {
 function homeBody() {
   if (U.q.trim()) { const r = U.list = find(U.q); return `<section class="sec"><div class="row"><h2 style="flex:1">${count(r.length, 'photo')}</h2>${r.length ? `<button class="btn pri sm" data-a="play" data-set="list">${I.play}Play</button>` : ''}<button class="btn sm" data-a="clear">Clear</button></div>${r.length ? grid(r) : '<p>Nothing matches. Try a year, a month, a folder, a name or a word from a story.</p>'}</section>`; }
   const un = ALL.filter((p) => !yearOf(p)).length, told = Object.keys(M.story).filter((i) => BY.has(+i)).length, old = ALL.filter((p) => !M.story[p.id] && yearOf(p)), ask1 = old[old.length - 1] || ALL[0];
-  return `${updateCard()}${cloudCard()}${tagRow()}${note()}${todayCard()}${mixRow()}${bigCard()}${combBar()}
+  return `${updateCard()}${deskCard()}${cloudCard()}${tagRow()}${note()}${todayCard()}${mixRow()}${bigCard()}${combBar()}
 <section class="sec"><h2>Make it yours</h2><div class="todo"><button data-a="go" data-r="people"><b>${named().length}</b><span>${named().length === 1 ? 'person' : 'people'} named. Name more</span></button>${un ? `<button data-a="dec" data-d="none"><b>${un.toLocaleString()}</b><span>need a year</span></button>` : ''}<button data-a="open" data-id="${ask1 ? ask1.id : ''}"><b>${told}</b><span>${told === 1 ? 'story' : 'stories'} told. Tell one</span></button></div></section>
 ${M.films.length ? `<section class="sec"><h2>Your videos</h2><div class="row">${M.films.slice(0, 6).map((f, i) => `<button class="btn" data-a="watch" data-d="${i}">${I.play}${esc(f.title)}</button>`).join('')}</div></section>` : ''}
 <section class="sec"><h2>Folders</h2><div class="grid">${folders().slice(0, 12).map((f) => tile(f.p, { a: 'folder', cap: f.name + ' · ' + f.n.toLocaleString() })).join('')}</div></section>
@@ -588,23 +592,43 @@ function startPlay(set) {
 }
 
 /* ---------- Report a problem ---------- */
-// The same idea as in C&J Media: pick what's wrong, say more if you like, send. This app has no way into the house, so the
-// report goes as a message he sends himself, with a picture of the screen he was on.
+// The same as in C&J Media: pick what's wrong, say more if you like, send. Once Jason's one-time link has been opened on this phone
+// (Desk.java) the words go straight to C&J Media's list, a fix starts, and the answer shows here. Until then, or with no
+// connection, it goes as a message he sends himself. A picture of the screen only ever goes that second way.
 const WRONG = [['similar', 'Missed similar photos'], ['pick', 'Picked the wrong one'], ['people', 'People or faces'], ['onedrive', 'OneDrive'], ['slow', 'Slow or stuck'], ['look', 'Something looks wrong'], ['idea', 'An idea'], ['other', 'Something else']], ERRS = [];
 addEventListener('error', (e) => { ERRS.push(String(e.message).slice(0, 120)); }); addEventListener('unhandledrejection', (e) => { ERRS.push(String(e.reason && e.reason.message || e.reason).slice(0, 120)); });
 const R = () => U.rep || (U.rep = { kind: '', text: '', pic: true, from: '' });
+const desk = () => { try { return JSON.parse(Phone.desk()); } catch (e) { return { on: false, offer: '' }; } };
+const SAYS = { asking: 'A question for you', queued: 'We’ll look at this tonight', working: 'Being worked on now', fixed: 'Fixed', held: 'Jason is looking at it' };
+async function deskNews() {
+  if (!desk().on) { U.said = null; return; } const r = await ask((t) => Phone.deskAsk('', '', t)); if (!r.ok) return;
+  const now = JSON.stringify(r.r.items); if (now === U.saidWas) return; U.saidWas = now; U.said = r.r.items; refresh();
+}
+const answerBox = (x) => `<form class="row" data-f="deskanswer" data-id="${esc(x.id)}"><label class="sr" for="da${esc(x.id)}">Your answer</label><input id="da${esc(x.id)}" autocomplete="off" maxlength="900" placeholder="Your answer" style="flex:1 1 140px;min-width:0;height:46px;border-radius:12px;border:1px solid var(--line2);background:var(--well);padding:0 14px"><button class="btn pri sm" type="submit">Send</button></form>`;
+// On Home only when there's something for him: a question, or an answer he hasn't seen.
+function deskCard() {
+  const x = (U.said || []).find((r) => ['asking', 'fixed', 'held'].includes(r.status) && M.saw[r.id] !== r.status); if (!x) return '';
+  return `<section class="panel"><p><b>${SAYS[x.status]}.</b> ${esc(x.title || x.text)}</p><p>${esc(x.question || x.reply)}</p>${x.status === 'asking' ? answerBox(x) : ''}<div class="row"><button class="btn sm" data-a="desksaw" data-id="${esc(x.id)}" data-d="${esc(x.status)}">OK</button></div></section>`;
+}
 function report() {
-  const r = R();
-  return `${head('Report a problem', ['rback', '', 'Back'])}<section class="sec"><h2>What’s wrong?</h2>${pills(WRONG, r.kind, 'rkind').replace('class="pills"', 'class="row"')}</section><label class="field" for="rtext">Say more if you like<textarea id="rtext" rows="4" maxlength="1500" placeholder="What did you expect to see?">${esc(r.text)}</textarea></label>
-${U.snap ? `<section class="sec"><div class="row"><button class="pill" data-a="rpic" aria-pressed="${r.pic}">Send this picture of the screen</button></div>${r.pic ? `<img src="/report/${U.snap}" alt="The screen you were on" style="max-height:38vh;border-radius:14px;border:1px solid var(--line2);align-self:flex-start">` : ''}</section>` : ''}
-<div class="row"><button class="btn pri" data-a="rsend">Send it to Jason</button></div><p style="color:var(--fg2);font-size:15px">Your phone asks how to send it. Pick WhatsApp, then Jason. It adds the app’s version and how many photos you have. No names or stories.</p>`;
+  const r = R(), k = desk(), on = k.on;
+  const offer = k.offer ? `<section class="panel"><p><b>Send your reports straight to Jason’s fixer?</b> Your words, the app’s version and how many photos you have go to ${esc(k.offer)}. Never your photos, names or stories.</p><p>Say yes only if Jason just sent you this link.</p><div class="row"><button class="btn pri" data-a="deskyes"${U.pairing ? ' disabled' : ''}>${U.pairing ? 'Connecting…' : 'Yes, connect'}</button><button class="btn" data-a="deskno">No</button></div></section>` : '';
+  const list = on && U.said && U.said.length ? `<section class="sec"><h2>Your reports</h2>${U.said.map((x) => `<div class="panel"><p><b>${esc(x.title || x.text || x.kind)}</b></p><p style="color:var(--accent2)">${SAYS[x.status] || 'Got it'}</p>${x.reply ? `<p>${esc(x.reply)}</p>` : ''}${x.question ? `<p>${esc(x.question)}</p>${answerBox(x)}` : ''}${x.status === 'fixed' ? `<div class="row"><button class="btn sm" data-a="deskagain" data-id="${esc(x.id)}">Still happening</button></div>` : ''}</div>`).join('')}</section>` : '';
+  return `${head('Report a problem', ['rback', '', 'Back'])}${offer}<section class="sec"><h2>What’s wrong?</h2>${pills(WRONG, r.kind, 'rkind').replace('class="pills"', 'class="row"')}</section><label class="field" for="rtext">Say more if you like<textarea id="rtext" rows="4" maxlength="1400" placeholder="What did you expect to see?">${esc(r.text)}</textarea></label>
+${U.snap ? `<section class="sec"><div class="row"><button class="pill" data-a="rpic" aria-pressed="${r.pic}">${on ? 'Also send Jason this picture' : 'Send this picture of the screen'}</button></div>${r.pic ? `<img src="/report/${U.snap}" alt="The screen you were on" style="max-height:38vh;border-radius:14px;border:1px solid var(--line2);align-self:flex-start">` : ''}</section>` : ''}
+<div class="row"><button class="btn pri" data-a="rsend"${U.sending ? ' disabled' : ''}>${U.sending ? 'Sending…' : on ? 'Send it' : 'Send it to Jason'}</button></div><p style="color:var(--fg2);font-size:15px">${on ? 'A fix starts by itself, and the answer shows here. It adds the app’s version and how many photos you have. No photos, names or stories.' : 'Your phone asks how to send it. Pick WhatsApp, then Jason. It adds the app’s version and how many photos you have. No names or stories.'}</p>${list}`;
+}
+// Shots that perhaps belonged together: when, seconds apart, how far the two fingerprints differ, how many spots they share.
+function pairsOf(k, most) { const s = dayShots(k); return s.slice(1).map((p, i) => { const q = s[i], g = Math.round((p.t - q.t) / 1000); return g > 300 ? '' : `${new Date(p.t).toTimeString().slice(0, 5)} ${g}s ${A[p.id] && A[q.id] ? ham(A[p.id].h, A[q.id].h) : '?'}/${SAME[pairOf(p, q)] ?? '-'}`; }).filter(Boolean).slice(0, most).join(', '); }
+function reportCtx() {
+  const r = R(), c = cloud(), o = { page: r.from + (r.from === 'big' ? ' ' + U.big : ''), phone: Phone.phone(), photos: String(RAW.length), looked_at: String(combed()), onedrive: c.on ? String(c.n) : 'no' }; try { o.version = JSON.parse(Phone.update()).version; } catch (e) { }
+  if (['similar', 'pick'].includes(r.kind) && U.day) o.pairs = pairsOf(U.day, 24); if (ERRS.length) o.errors = [...new Set(ERRS)].slice(-3).join(' | '); return o;
 }
 function reportWords() {
   const r = R(), c = cloud(); let v = ''; try { v = JSON.parse(Phone.update()).version; } catch (e) { }
   const out = ['Dad’s Photos: ' + (WRONG.find((x) => x[0] === r.kind) || ['', 'Something else'])[1]]; if (r.text.trim()) out.push(r.text.trim());
   out.push('', `Version ${v} on ${Phone.phone()}. Screen: ${r.from}${r.from === 'big' ? ' ' + U.big : ''}. ${RAW.length} photos, ${combed()} looked at${c.on ? ', ' + c.n + ' in OneDrive' : ''}.`);
-  // For shots that should have been put together: seconds apart, how far the two fingerprints differ, and how many spots they share.
-  if (['similar', 'pick'].includes(r.kind) && U.day) { const s = dayShots(U.day), l = s.slice(1).map((p, i) => { const q = s[i], g = Math.round((p.t - q.t) / 1000); return g > 300 ? '' : `${new Date(p.t).toTimeString().slice(0, 5)} ${g}s ${A[p.id] && A[q.id] ? ham(A[p.id].h, A[q.id].h) : '?'}/${SAME[pairOf(p, q)] ?? '-'}`; }).filter(Boolean); if (l.length) out.push('Pairs: ' + l.slice(0, 40).join(', ')); }
+  if (['similar', 'pick'].includes(r.kind) && U.day) { const l = pairsOf(U.day, 40); if (l) out.push('Pairs: ' + l); }
   if (ERRS.length) out.push('Errors: ' + [...new Set(ERRS)].slice(-3).join(' | ')); return out.join('\n');
 }
 
@@ -646,10 +670,19 @@ const typedStory = () => { const t = $('story'); if (t && U.open !== null) { con
 
 const ACT = {
   ver: () => { U.vers = (U.vers || 0) + 1; if (U.vers < 5 || M.odtry) return false; M.odtry = true; M.noOD = false; save(); toast('OneDrive is ready to try. It’s at the top of Home.'); },
-  report: () => { const r = R(); r.from = U.open !== null ? 'photo' : U.route; if (U.route !== 'report') r.day = [U.route, U.day, U.moment, U.big, U.tab]; Phone.snap(); return false; },
+  report: () => { const r = R(); r.from = U.open !== null ? 'photo' : U.route; r.pic = !desk().on; if (U.route !== 'report') r.day = [U.route, U.day, U.moment, U.big, U.tab]; Phone.snap(); deskNews(); return false; },
   rkind: (d) => { R().text = $('rtext').value; R().kind = d.d; }, rpic: () => { R().text = $('rtext').value; R().pic = !R().pic; },
   rback: () => { R().text = $('rtext').value; const d = R().day || ['home']; go(d[0]); U.day = d[1]; U.moment = d[2] ?? null; U.big = d[3] || 'alike'; U.tab = d[4] || 'all'; },
-  rsend: () => { const r = R(); r.text = $('rtext').value; if (!r.kind) { toast('Pick what’s wrong first.'); return false; } if (r.kind === 'other' && !r.text.trim()) { toast('Say what happened in a few words.'); return false; } Phone.report(reportWords(), !!U.snap && r.pic); const d = r.day; U.rep = { kind: '', text: '', pic: true, from: '', day: d }; },
+  deskyes: () => { U.pairing = true; Phone.deskYes(); }, deskno: () => { Phone.deskNo(); }, desksaw: (d) => { M.saw[d.id] = d.d; save(); },
+  deskagain: async (d) => { const x = (U.said || []).find((y) => y.id === d.id); if (!x) return; const r = await ask((t) => Phone.deskAsk('add', JSON.stringify({ kind: 'Still happening', text: 'Still happening: ' + (x.title || x.text || x.kind), ref: x.id, ctx: reportCtx() }), t)); toast(r.ok ? 'Got it. We’ll look again.' : r.sorry || 'No connection. Try again in a moment.'); if (r.ok) deskNews(); },
+  rsend: async () => { const r = R(); r.text = $('rtext').value; if (!r.kind) { toast('Pick what’s wrong first.'); return false; } if (r.kind === 'other' && !r.text.trim()) { toast('Say what happened in a few words.'); return false; }
+    if (desk().on) {
+      if (U.sending) return false; U.sending = true; draw(true); const l = WRONG.find((x) => x[0] === r.kind)[1], g = await ask((t) => Phone.deskAsk('add', JSON.stringify({ kind: l, text: r.text.trim() || l, ctx: reportCtx() }), t)); U.sending = false;
+      if (g.ok) { if (U.snap && r.pic) Phone.report(reportWords(), true); U.rep = { kind: '', text: '', pic: false, from: '', day: r.day }; toast('Got it. You’ll see what happens here.'); deskNews(); return; }
+      if (g.code && g.code !== 404) { toast(g.sorry); return; }          // it answered, and said why not. Otherwise send it as a message instead.
+      toast(g.code ? 'This phone isn’t connected any more. Send it to Jason instead.' : 'Couldn’t reach it. You can send it to Jason instead.');
+    }
+    Phone.report(reportWords(), !!U.snap && r.pic); const d = r.day; U.rep = { kind: '', text: '', pic: true, from: '', day: d }; },
   odin: () => { Phone.cloudIn(); return false; }, odno: () => { M.noOD = true; save(); }, odboth: () => { M.both = !M.both; save(); }, odsync: () => { U.away = false; U.od = { syncing: true }; Phone.cloudSync(); },
   odout: () => { Phone.look('[]'); Phone.cloudOut(); U.od = null; U.odn = 0; U.scan = null; M.noOD = true; save(); load(); match(); toast('Disconnected. Nothing in your OneDrive was changed.'); },
   letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { Phone.updateNow(); return false; },
@@ -702,6 +735,7 @@ document.addEventListener('click', (e) => { const el = e.target.closest('[data-a
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { U.q = e.target.value; U.more = PAGE; clearTimeout(U.typing); U.typing = setTimeout(() => { $('res').innerHTML = homeBody(); }, 180); } if (e.target.id === 'vt') U.vid.title = e.target.value; if (e.target.id === 'rtext') R().text = e.target.value; });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target.dataset.f, i = e.target.querySelector('input'), v = i.value; if (!v.trim()) return; i.blur();
+  if (f === 'deskanswer') { const id = e.target.dataset.id, r = await ask((t) => Phone.deskAsk(id, JSON.stringify({ text: v.trim() }), t)); toast(r.ok ? 'Thanks, that helps.' : r.sorry || 'No connection. Try again in a moment.'); if (r.ok) { M.saw[id] = 'asking'; save(); U.saidWas = ''; await deskNews(); draw(true); } return; }
   if (f === 'name') { nameFace(addPerson(v)); save(); draw(true); } if (f === 'tag') { const n = addPerson(v), p = BY.get(U.open); typedStory(); if (!who(p).includes(n)) ACT.tag({ n }); save(); draw(true); }
   if (f === 'newtag') { const t = newTag(v); typedStory(); if (t) setTag([U.open], t, true); draw(true); } if (f === 'newtags') { const t = newTag(v); if (t) setTag(U.sel.slice(), t, true); draw(true); }
   if (f === 'newfolder') { if (await moveTo(U.sel, v.trim())) { U.sel = []; U.picking = false; } draw(true); }
@@ -718,7 +752,7 @@ function start() {
   if (a === 'none') { $('main').innerHTML = `<div class="setup"><h1>Your photos, made easy</h1><p>Clean up the day’s photos, tell their stories, find anyone, and play them with your music.</p><p>Your photos stay yours. The app goes online to update itself, and to your own OneDrive if you connect it. Nothing goes anywhere else unless you send it.</p><button class="btn pri" data-a="allow">Let it see my photos</button><button class="link" data-a="settings">I said no before. Open settings</button></div>`; $('main').dataset.on = ''; document.querySelector('.nav').style.display = 'none'; return; }
   document.querySelector('.nav').style.display = ''; $('main').dataset.on = '1'; try { A = JSON.parse(Phone.looks()); SAME = JSON.parse(Phone.same()); WHEN = JSON.parse(Phone.dates()); } catch (e) { A = A || {}; } load(); match(); draw();
   if (a === 'some') toast('You shared only some photos. Allow all in Settings to see the rest.');
-  if (cloud().on) Phone.cloudSync();
+  if (cloud().on) Phone.cloudSync(); deskNews(); if (desk().offer) { R().day = ['home']; go('report'); draw(); }
   const k = daysWithPhotos().find((d) => !M.clean[d]); if (!(k && lookAt(dayShots(k), k))) afterLook();      // get today's ready
 }
 start();
