@@ -1,18 +1,34 @@
 #!/bin/sh
-# The app must update itself, silently, and keep what's in it. A newer build waits on this machine; the app finds it, and it
-# goes in after the app leaves the screen.
+# The app must update itself, silently, and keep what's in it, over a connection that's slow and keeps dropping (slow.py). A newer
+# build waits on this machine. Twice: with the app left open until it's all here, and with the app closed and ended half-way.
 P=media.cj.photos; V() { adb shell dumpsys package $P | grep -m1 versionCode | sed 's/.*versionCode=\([0-9]*\).*/\1/'; }
-mkdir -p serve; cp test-build/next.apk serve/dads-photos.apk; S=$(sha256sum serve/dads-photos.apk | cut -d' ' -f1); A=$(V); B=$((A + 1))
-echo "{\"code\": $B, \"version\": \"next\", \"sha256\": \"$S\"}" > serve/version.json
-(cd serve && python3 -m http.server 8099 >serve.log 2>&1 &) ; sleep 2
+T=$(cd "$(dirname "$0")" && pwd)
+open() { adb shell am start -W -n $P/.MainActivity >/dev/null; }
+count() { curl -s http://localhost:8099/count; }
+half() { adb shell run-as $P ls -l files 2>/dev/null | awk '/update-.*part/ {print $5}'; }
+mkdir -p serve; cp test-build/next.apk serve/dads-photos.apk; S=$(sha256sum serve/dads-photos.apk | cut -d' ' -f1); SIZE=$(wc -c < serve/dads-photos.apk); A=$(V); B=$((A + 1))
+echo "{\"code\": $B, \"version\": \"next\", \"apk\": \"dads-photos.apk\", \"sha256\": \"$S\"}" > serve/version.json
+(cd serve && python3 "$T/slow.py" >serve.log 2>&1 &) ; sleep 2; echo "the app file is $SIZE bytes"
 adb shell svc data disable; adb shell svc wifi enable; sleep 5; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; BEFORE=$(adb shell run-as $P md5sum files/mine.json)
-adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; for i in $(seq 1 30); do adb logcat -d -s DadsPhotos | grep -q "is ready" && break; sleep 4; done
-echo "still $(V) while it's on screen"; [ "$(V)" = "$A" ] && echo "PASS doesn't interrupt" || echo "FAIL installed while in use"
+adb logcat -c; adb shell am force-stop $P; open; for i in $(seq 1 45); do adb logcat -d -s DadsPhotos | grep -q "is ready" && break; sleep 4; done
+C=$(count); echo "$C"; eval "$C"; [ "$on" -ge 2 ] && [ "$sent" -lt $((SIZE * 12 / 10)) ] && echo "PASS carries on when the connection drops" || echo "FAIL starts over when the connection drops"
+[ "$(V)" = "$A" ] && echo "PASS doesn't interrupt" || echo "FAIL installed while in use"
 adb shell input keyevent 3; for i in $(seq 1 30); do [ "$(V)" = "$B" ] && break; sleep 4; done
 [ "$(V)" = "$B" ] && echo "PASS updated itself, $A to $B, no tap" || echo "FAIL still $(V)"
 [ "$(adb shell run-as $P md5sum files/mine.json)" = "$BEFORE" ] && echo "PASS names, tags and stories kept" || echo "FAIL data changed"
+
+# Back to the older one. He opens the app for a moment, closes it, and Android ends it. It has to arrive without the app being opened again.
+adb install -r -d test-build/test.apk; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; echo "back to $(V)"; adb logcat -c; count >/dev/null; open
+for i in $(seq 1 40); do H=$(half); [ "${H:-0}" -gt 4000000 ] && break; sleep 1; done
+adb shell input keyevent 3; sleep 1; adb shell am kill $P; sleep 1; [ -z "$(adb shell pidof $P)" ] || adb shell run-as $P kill -9 "$(adb shell pidof $P)"; sleep 2; echo "ended with $(half) bytes, version $(V), process '$(adb shell pidof $P)'"
+adb shell dumpsys jobscheduler $P | grep -E "^ +JOB #" | head -5
+[ "$(V)" = "$A" ] && [ "$(half)" -lt "$SIZE" ] && echo "PASS ended half-way" || echo "FAIL the test itself: it wasn't half-way"
+for i in $(seq 1 60); do [ "$(V)" = "$B" ] && break; adb shell cmd jobscheduler run -f $P 2 >/dev/null 2>&1; sleep 5; done
+C=$(count); echo "$C"; eval "$C"; [ "$(V)" = "$B" ] && [ "$fresh" -le 1 ] && echo "PASS finished by itself while closed" || echo "FAIL not finished while closed, still $(V)"
+[ "$(adb shell run-as $P md5sum files/mine.json)" = "$BEFORE" ] && echo "PASS names, tags and stories still kept" || echo "FAIL data changed the second time"
 adb shell am start -W -n $P/.MainActivity | grep -i status; sleep 10; [ -n "$(adb shell pidof $P)" ] && echo "PASS opens after the update" || echo "FAIL doesn't open"
+adb shell dumpsys jobscheduler $P | grep -qE "JOB #[^ ]*/3:" && echo "PASS the daily check is planned" || { echo "FAIL no daily check"; adb shell dumpsys jobscheduler $P | grep "JOB #"; }
 # A bad download must never go in.
-echo "{\"code\": $((B + 1)), \"version\": \"bad\", \"sha256\": \"0000\"}" > serve/version.json; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 40; adb shell input keyevent 3; sleep 15
+echo "{\"code\": $((B + 1)), \"version\": \"bad\", \"sha256\": \"0000\"}" > serve/version.json; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity >/dev/null; for i in $(seq 1 45); do adb logcat -d -s DadsPhotos | grep -q "didn't match" && break; sleep 4; done; adb shell input keyevent 3; sleep 15
 [ "$(V)" = "$B" ] && adb logcat -d -s DadsPhotos | grep -q "didn't match" && echo "PASS refuses a damaged download" || echo "FAIL damaged download"
-adb logcat -d -s DadsPhotos | grep -i update | tail -12
+adb logcat -d -s DadsPhotos | grep -i update | tail -40

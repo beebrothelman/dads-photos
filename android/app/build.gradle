@@ -34,7 +34,8 @@ android {
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    packagingOptions { resources { excludes += ["META-INF/*.kotlin_module"] } }
+    packagingOptions { jniLibs { useLegacyPackaging true }; dex { useLegacyPackaging true }          // compressed: half the size to download
+        resources { excludes += ["META-INF/*.kotlin_module"] } }
     androidResources { noCompress "bin", "tflite" }
 }
 

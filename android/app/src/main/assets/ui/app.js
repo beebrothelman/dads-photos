@@ -104,7 +104,7 @@ window.fromPhone = (what, d) => {
   if (what === 'same') { Object.assign(SAME, d.p); Object.assign(RATED, d.q); asking = Math.max(0, asking - Object.keys(d.p).length); looked++; if (!asking) moreSame(); if (U.route === 'clean') later(); return; }
   if (what === 'snapped') { U.snap = d ? Date.now() : 0; go('report'); draw(); return; }
   if (what === 'dates') { WHEN = { ...WHEN, ...JSON.parse(Phone.dates()) }; load(); refresh(); return; }
-  if (what === 'update') { refresh(); return; }
+  if (what === 'update') { if (d && d.pct) { const t = $('updsay'); if (t) t.textContent = updateSay()[0]; return; } if (U.asked4) { const u = upd(); if (u.state === 'none') { U.asked4 = false; toast('You have the newest version.'); } else if (u.state !== 'look') U.asked4 = false; } refresh(); return; }
   if (what === 'access') { start(); return; }
   if (what === 'back') { if (Phone.access() !== 'none') { load(); refresh(); deskNews(); sendNotes(); if (cloud().on) Phone.cloudSync(); } else start(); return; }
   if (what === 'stopped') { Remix.rest(); if (U.play) { U.play.on = false; tick(); draw(true); } return; }
@@ -424,12 +424,28 @@ function playMix(i) {
 }
 
 // Keeping itself up to date. Once it's allowed, there's nothing to do and nothing shows.
+const upd = () => { try { return JSON.parse(Phone.update()); } catch (e) { return {}; } };
 function updateCard() {
-  let u; try { u = JSON.parse(Phone.update()); } catch (e) { return ''; }
-  if (!u.allowed) return `<section class="panel"><p><b>Let the app update itself.</b> Turn this on once, and you’ll never have to install it again.</p><div class="row"><button class="btn pri sm" data-a="letupdate">Turn it on</button></div></section>`;
-  if (u.ready && u.ask) return `<section class="panel"><p><b>A new version is ready.</b> Your names, tags and stories stay.</p><div class="row"><button class="btn pri sm" data-a="updatenow">Update</button></div></section>`;
+  const u = upd(), card = (h, a, b) => `<section class="panel"><p>${h}</p><div class="row"><button class="btn pri sm" data-a="${a}">${b}</button></div></section>`;
+  if (u.allowed === false) return card('<b>Let the app update itself.</b> Turn this on once, and you’ll never have to install it again.', 'letupdate', 'Turn it on');
+  if (u.ready && u.full) return card('<b>The new version doesn’t fit on your phone.</b> Clear some photos or videos, then try again.', 'updatenow', 'Try again');
+  if (u.ready && u.ask) return card('<b>A new version is ready.</b> Your names, tags and stories stay. The app closes while it goes in.', 'updatenow', 'Update');
+  if (u.stuck && !u.ready && u.state !== 'get' && u.state !== 'look') { const [t, b, a] = updateSay(u); return card(`<b>There’s a new version.</b> ${t}`, a, b); }
   return '';
 }
+/** What the bottom of Home says about updates: [words, button, what it does]. */
+function updateSay(u = upd()) {
+  const n = u.next ? `Version ${u.next}` : 'The new version', size = u.mb ? ` (${u.mb} MB)` : '';
+  if (u.ready) return [`${n} is ready. It goes in when you close the app.`, 'Update now', 'updatenow'];
+  if (u.state === 'get') return [`Getting ${n.toLowerCase()}${u.pct ? `, ${u.pct}%` : ''}. You can close the app.`];
+  if (u.state === 'look') return ['Checking for a new version'];
+  if (u.next && u.state === 'wifi') return [`${n} is waiting for Wi-Fi.`, `Get it now${size}`, 'updateany'];
+  if (u.next && u.state === 'full') return [`${n} needs more room on your phone.`, 'Try again', 'updateget'];
+  if (u.next && u.state) return [`${n} isn’t all here yet. It carries on by itself when there’s Wi-Fi.`, 'Carry on now', 'updateget'];
+  if (u.state === 'retry') return ['Couldn’t check for a new version. Is the phone online?', 'Try again', 'updateget'];
+  return [u.state === 'none' ? 'This is the newest version.' : '', 'Check for updates', 'updateget'];
+}
+const updateRow = () => { const u = upd(), [t, b, a] = updateSay(u); return `<section class="sec" id="upd"><div class="row"><button data-a="ver" style="color:var(--mute);font-size:15px;min-height:44px">Version ${esc(u.version || '')}</button>${b ? `<button class="btn sm" data-a="${a}">${b}</button>` : ''}</div><p id="updsay" role="status" style="font-size:15px">${esc(t)}</p></section>`; };
 
 // OneDrive: one card to connect it, then a line at the bottom of Home.
 function cloudCard() {
@@ -466,7 +482,7 @@ function homeBody() {
 <section class="sec"><h2>Make it yours</h2><div class="todo"><button data-a="go" data-r="people"><b>${named().length}</b><span>${named().length === 1 ? 'person' : 'people'} named. Name more</span></button>${un ? `<button data-a="dec" data-d="none"><b>${un.toLocaleString()}</b><span>need a year</span></button>` : ''}<button data-a="open" data-id="${ask1 ? ask1.id : ''}"><b>${told}</b><span>${told === 1 ? 'story' : 'stories'} told. Tell one</span></button></div></section>
 ${M.films.length ? `<section class="sec"><h2>Your videos</h2><div class="row">${M.films.slice(0, 6).map((f, i) => `<button class="btn" data-a="watch" data-d="${i}">${I.play}${esc(f.title)}</button>`).join('')}</div></section>` : ''}
 <section class="sec"><h2>Folders</h2><div class="grid">${folders().slice(0, 12).map((f) => tile(f.p, { a: 'folder', cap: f.name + ' · ' + f.n.toLocaleString() })).join('')}</div></section>
-${cloudRow()}<div class="row"><button class="btn sm" data-a="report">Report a problem</button><button class="btn sm" data-a="media">Open C&amp;J Media</button><button class="btn sm" data-a="tv">Show my phone on the TV</button></div><p><button data-a="ver" style="color:var(--mute);font-size:15px;min-height:44px">Version ${esc((() => { try { return JSON.parse(Phone.update()).version; } catch (e) { return ''; } })())}</button></p>`;
+${cloudRow()}<div class="row"><button class="btn sm" data-a="report">Report a problem</button><button class="btn sm" data-a="media">Open C&amp;J Media</button><button class="btn sm" data-a="tv">Show my phone on the TV</button></div>${updateRow()}`;
 }
 const tagRow = () => { const t = tagCounts().filter((x) => x[1] > 0).slice(0, 14); return t.length ? pills(t.map((x) => [x[0], x[0] + ' · ' + x[1].toLocaleString()]), '', 'tagq') : ''; };
 const home = () => `${head('Photos')}<label class="search"><span class="sr">Search your photos</span>${I.search}<input id="q" type="search" autocomplete="off" placeholder="Try beach, 2019 or a name" value="${esc(U.q)}"></label><div id="res" style="display:flex;flex-direction:column;gap:20px">${homeBody()}</div>`;
@@ -794,7 +810,7 @@ const ACT = {
     Phone.report(reportWords(), !!U.snap && r.pic); const d = r.day; U.rep = { kind: '', text: '', pic: true, from: '', day: d }; },
   odin: () => { Phone.cloudIn(); return false; }, odno: () => { M.noOD = true; save(); }, odboth: () => { M.both = !M.both; save(); }, odsync: () => { U.away = false; U.od = { syncing: true }; Phone.cloudSync(); },
   odout: () => { Phone.look('[]'); Phone.cloudOut(); U.od = null; U.odn = 0; U.scan = null; M.noOD = true; save(); load(); match(); toast('Disconnected. Nothing in your OneDrive was changed.'); },
-  letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { Phone.updateNow(); return false; },
+  letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { toast('Updating. The app closes by itself. Open it again in a minute.'); Phone.updateNow(); return false; }, updateget: () => { U.asked4 = true; Phone.getUpdate(false); return false; }, updateany: () => { Phone.getUpdate(true); return false; },
   allow: () => { Phone.askAccess(); return false; }, settings: () => { Phone.appSettings(); return false; },
   go: (d) => go(d.r), more: () => { U.more += PAGE; }, clear: () => { U.q = ''; U.more = PAGE; }, folder: (d) => { const p = BY.get(+d.id); U.q = p.folder; U.more = PAGE; },
   undo: async () => { const f = U.undo; if (f) await f(); },

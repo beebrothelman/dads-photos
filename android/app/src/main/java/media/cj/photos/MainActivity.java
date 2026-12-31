@@ -14,6 +14,7 @@ import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -106,14 +107,17 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    @Override protected void onDestroy() { look.stop(); film.stop(); quiet(); web.destroy(); super.onDestroy(); }
-    private boolean elsewhere;                   // we opened another app or a phone screen, and he's coming back
+    @Override protected void onDestroy() { Update.tell = o -> { }; Update.held = () -> false; look.stop(); film.stop(); quiet(); web.destroy(); super.onDestroy(); }
+    private volatile long left;
+    private volatile boolean elsewhere;                   // we opened another app or a phone screen, and he's coming back
     @Override protected void onStart() {
         super.onStart();
         Update.onScreen = true;
         elsewhere = false;
         Update.daily(this);
-        new Thread(() -> { if (Update.fetch(getApplicationContext())) tell("update", null); }).start();
+        Update.tell = o -> tell("update", o);
+        Update.held = () -> film.busy() || (elsewhere || !waiting.isEmpty()) && SystemClock.elapsedRealtime() - left < 30 * 60_000L;
+        new Thread(() -> Update.fetch(getApplicationContext(), false)).start();
     }
 
     @Override public void startActivity(Intent i) { elsewhere = true; super.startActivity(i); }
@@ -121,8 +125,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() { super.onStop();
         Update.onScreen = false;
+        left = SystemClock.elapsedRealtime();
+        Update.soon(getApplicationContext());    // if the phone puts the app to sleep first, or the download isn't done
         // An update installs a few seconds after he leaves, never while he's using the app, picking something or making a video.
-        if (!isChangingConfigurations()) web.postDelayed(() -> { if (!Update.onScreen && !elsewhere && waiting.isEmpty() && !film.busy()) Update.install(getApplicationContext()); }, 4000);
+        if (!isChangingConfigurations()) web.postDelayed(() -> { if (!Update.onScreen && !Update.held.getAsBoolean()) new Thread(() -> Update.quietly(getApplicationContext())).start(); }, 4000);
  if (music != null && music.isPlaying()) { music.pause(); tell("stopped", null); } }
     @Override protected void onRestart() { super.onRestart(); tell("back", null); }
 
@@ -260,17 +266,22 @@ public class MainActivity extends Activity {
                     : Build.VERSION.SDK_INT == 33 ? new String[]{Manifest.permission.READ_MEDIA_IMAGES, where} : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, where}, ASK_PHOTOS));
         }
         /** {version, allowed: may update itself, ready: a new version waits, ask: Android wants a tap for it} */
-        @JavascriptInterface public String update() {
-            Context c = getApplicationContext();
-            return obj("version", BuildConfig.VERSION_NAME, "allowed", Update.allowed(c), "ready", Update.ready(c) > 0, "ask", Update.confirm != null || Build.VERSION.SDK_INT < 31).toString();
-        }
+        @JavascriptInterface public String update() { return Update.status(getApplicationContext()).toString(); }
+        /** Look now, or carry on now. any: also over mobile data, because he tapped a button that said so. */
+        @JavascriptInterface public void getUpdate(boolean any) { new Thread(() -> Update.check(getApplicationContext(), any)).start(); }
         @JavascriptInterface public void letUpdate() { go(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), "Couldn't open that setting."); }
         @JavascriptInterface public void updateNow() {
             Intent i = Update.confirm;
             Update.confirm = null;
             if (i != null) { go(i, "Couldn't start the update."); return; }
-            Update.install(getApplicationContext());
-            web.postDelayed(() -> { Intent n = Update.confirm; Update.confirm = null; if (n != null) go(n, "Couldn't start the update."); }, 6000);
+            new Thread(() -> {                   // it goes in and the app closes, or Android has a question for him
+                Update.install(getApplicationContext());
+                for (int n = 0; n < 60; n++) {
+                    Intent q = Update.confirm;
+                    if (q != null) { Update.confirm = null; go(q, "Couldn't start the update."); return; }
+                    SystemClock.sleep(500);
+                }
+            }).start();
         }
         @JavascriptInterface public void appSettings() { go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())), "Couldn't open Settings."); }
         @JavascriptInterface public boolean quick() { return Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(MainActivity.this); }
