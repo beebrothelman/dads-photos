@@ -28,6 +28,12 @@ C=$(count); echo "$C"; eval "$C"; [ "$(V)" = "$B" ] && [ "$fresh" -le 1 ] && ech
 [ "$(adb shell run-as $P md5sum files/mine.json)" = "$BEFORE" ] && echo "PASS names, tags and stories still kept" || echo "FAIL data changed the second time"
 adb shell am start -W -n $P/.MainActivity | grep -i status; sleep 10; [ -n "$(adb shell pidof $P)" ] && echo "PASS opens after the update" || echo "FAIL doesn't open"
 adb shell dumpsys jobscheduler $P | grep -qE "JOB #[^ ]*/3:" && echo "PASS the daily check is planned" || { echo "FAIL no daily check"; adb shell dumpsys jobscheduler $P | grep "JOB #"; }
+# He taps Update instead, more than once, and says yes in Android's own box.
+adb install -r -d test-build/test.apk; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; adb shell run-as $P rm -f files/update.apk; echo "back to $(V)"; adb logcat -c; open
+for i in $(seq 1 45); do adb logcat -d -s DadsPhotos | grep -q "is ready" && break; sleep 4; done
+python3 "$T/tap_update.py" && echo "PASS says it's going, and Android asks" || echo "FAIL Android never asked"
+for i in $(seq 1 20); do [ "$(V)" = "$B" ] && break; sleep 3; done
+[ "$(V)" = "$B" ] && echo "PASS updated by the button, tapped three times" || echo "FAIL the button did nothing, still $(V)"
 # A bad download must never go in.
 echo "{\"code\": $((B + 1)), \"version\": \"bad\", \"sha256\": \"0000\"}" > serve/version.json; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity >/dev/null; for i in $(seq 1 45); do adb logcat -d -s DadsPhotos | grep -q "didn't match" && break; sleep 4; done; adb shell input keyevent 3; sleep 15
 [ "$(V)" = "$B" ] && adb logcat -d -s DadsPhotos | grep -q "didn't match" && echo "PASS refuses a damaged download" || echo "FAIL damaged download"

@@ -271,17 +271,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void getUpdate(boolean any) { new Thread(() -> Update.check(getApplicationContext(), any)).start(); }
         @JavascriptInterface public void letUpdate() { go(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), "Couldn't open that setting."); }
         @JavascriptInterface public void updateNow() {
-            Intent i = Update.confirm;
-            Update.confirm = null;
-            if (i != null) { go(i, "Couldn't start the update."); return; }
-            new Thread(() -> {                   // it goes in and the app closes, or Android has a question for him
-                Update.install(getApplicationContext());
-                for (int n = 0; n < 60; n++) {
-                    Intent q = Update.confirm;
-                    if (q != null) { Update.confirm = null; go(q, "Couldn't start the update."); return; }
-                    SystemClock.sleep(500);
-                }
-            }).start();
+            if (!Update.allowed(getApplicationContext())) { letUpdate(); return; }          // it can't go in without this, so take him to the switch
+            new Thread(() -> Update.byHand(getApplicationContext(), q -> go(q, "Couldn't start the update."))).start();
         }
         @JavascriptInterface public void appSettings() { go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())), "Couldn't open Settings."); }
         @JavascriptInterface public boolean quick() { return Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(MainActivity.this); }

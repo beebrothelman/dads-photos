@@ -9,7 +9,7 @@ adb install -r test-build/test.apk
 pkill -f onedrive.py; python3 "$T/onedrive.py" photos > out/onedrive.txt 2>&1 < /dev/null &
 sleep 3
 timeout 1700 python3 "$T/phone.py" out/shots
-pkill -f onedrive.py; timeout 1100 sh "$T/update.sh" > out/update.txt 2>&1
+pkill -f onedrive.py; timeout 1400 sh "$T/update.sh" > out/update.txt 2>&1
 timeout 30 adb exec-out screencap -p > out/shots/99-after-update.png
 timeout 30 adb logcat -d -b crash > out/crash.txt
 timeout 60 adb logcat -d | grep -iE 'DadsPhotos|AndroidRuntime|DEBUG  |Transformer|media.cj.photos|PackageInstaller|datatransport|chromium|lowmemory' | tail -500 > out/log.txt

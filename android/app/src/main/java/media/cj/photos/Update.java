@@ -51,7 +51,7 @@ final class Update {
     static volatile BooleanSupplier held = () -> false;    // he's in the middle of something: a video, or picking a photo in another app
     static volatile Consumer<JSONObject> tell = o -> { };  // null: something changed, else {pct}
     private static volatile String state = "";             // look, get, wifi, retry, full, bad, none
-    private static volatile long got, total, sent;
+    private static volatile long got, total, sent, tapped;   // tapped: when he tapped Update, until Android has answered
     private static final int DAILY = 3, SOON = 2;
     private static final String TAG = "DadsPhotos";
     private static final Object ONE = new Object();
@@ -72,7 +72,7 @@ final class Update {
         try {
             return new JSONObject().put("version", BuildConfig.VERSION_NAME).put("allowed", allowed(c)).put("ready", ready(c) > 0).put("ask", ask(c))
                     .put("next", wanted(c) ? p.getString("next", "") : "").put("state", state).put("pct", pct()).put("mb", total >> 20)
-                    .put("full", p.getBoolean("full", false)).put("stuck", wanted(c) && System.currentTimeMillis() - p.getLong("since", Long.MAX_VALUE) > 24 * 3600_000L);
+                    .put("full", p.getBoolean("full", false)).put("going", going()).put("trouble", p.getString("trouble", "")).put("stuck", wanted(c) && System.currentTimeMillis() - p.getLong("since", Long.MAX_VALUE) > 24 * 3600_000L);
         } catch (JSONException e) { return new JSONObject(); }
     }
     private static int pct() { return total > 0 ? (int) (got * 100 / total) : 0; }
@@ -123,7 +123,7 @@ final class Update {
                 file(c).delete();
                 if (!part.renameTo(file(c))) { now("retry"); return false; }
                 confirm = null;
-                prefs(c).edit().putInt("ready", code).remove("ask").apply();
+                prefs(c).edit().putInt("ready", code).remove("ask").remove("trouble").apply();
                 Log.i(TAG, "update " + code + " is ready");
                 now("");
                 return true;
@@ -192,12 +192,29 @@ final class Update {
         SharedPreferences p = prefs(c);
         if (sent > 0 && SystemClock.elapsedRealtime() - sent < 180_000) return;       // it's going in right now: starting again would undo that
         if (p.getInt("ask", 0) == ready(c) && System.currentTimeMillis() - p.getLong("asked", 0) < 20 * 3600_000L) return;
-        install(c);
+        install(c, false);
     }
 
-    /** On Android 12 and later this normally needs no tap. */
-    static void install(Context c) {
-        if (ready(c) == 0 || !allowed(c)) return;
+    static boolean going() { return tapped > 0 && SystemClock.elapsedRealtime() - tapped < 90_000; }
+
+    /** He tapped Update. Android then shows its own box and its own progress, the same as installing by hand, which worked on his phone
+     *  when a quiet install from a tap did nothing he could see (Dec 31 2026). More taps while it's going change nothing. */
+    static void byHand(Context c, Consumer<Intent> show) {
+        synchronized (Update.class) { if (going()) return; tapped = SystemClock.elapsedRealtime(); }
+        tell.accept(null);
+        install(c, true);
+        while (going()) {
+            Intent q = confirm;
+            if (q != null) { confirm = null; tapped = 0; show.accept(q); return; }
+            SystemClock.sleep(300);
+        }
+        if (tapped > 0) { tapped = 0; trouble(c, "Android didn’t answer"); needsTap(c, false); }
+    }
+    private static void trouble(Context c, String s) { prefs(c).edit().putString("trouble", s).apply(); }
+
+    /** On Android 12 and later this normally needs no tap. asking: have Android ask him instead. */
+    private static void install(Context c, boolean asking) {
+        if (ready(c) == 0 || !allowed(c)) { tapped = 0; return; }
         synchronized (ONE) {
             PackageInstaller pi = c.getPackageManager().getPackageInstaller();
             try {
@@ -205,7 +222,7 @@ final class Update {
                 confirm = null;
                 PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 p.setAppPackageName(c.getPackageName());
-                if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+                if (Build.VERSION.SDK_INT >= 31) p.setRequireUserAction(asking ? PackageInstaller.SessionParams.USER_ACTION_REQUIRED : PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
                 int id = pi.createSession(p);
                 try (PackageInstaller.Session s = pi.openSession(id)) {
                     try (InputStream i = new FileInputStream(file(c)); OutputStream o = s.openWrite("app", 0, file(c).length())) { i.transferTo(o); s.fsync(o); }
@@ -213,7 +230,7 @@ final class Update {
                     s.commit(PendingIntent.getBroadcast(c, id, new Intent(c, Done.class), PendingIntent.FLAG_UPDATE_CURRENT
                             | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
                 }
-            } catch (Exception e) { Log.w(TAG, "update install", e); needsTap(c, e instanceof IOException); }
+            } catch (Exception e) { Log.w(TAG, "update install", e); tapped = 0; trouble(c, String.valueOf(e.getMessage())); needsTap(c, e instanceof IOException); }
         }
     }
 
@@ -245,6 +262,7 @@ final class Update {
             Log.i(TAG, "update install answered " + s + " " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
             if (s == PackageInstaller.STATUS_SUCCESS) return;
             if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+            else { tapped = 0; trouble(c, s == PackageInstaller.STATUS_FAILURE_ABORTED ? "" : s + " " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)); }
             needsTap(c, s == PackageInstaller.STATUS_FAILURE_STORAGE);
         }
     }

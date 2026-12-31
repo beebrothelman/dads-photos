@@ -430,14 +430,16 @@ const upd = () => { try { return JSON.parse(Phone.update()); } catch (e) { retur
 function updateCard() {
   const u = upd(), card = (h, a, b) => `<section class="panel"><p>${h}</p><div class="row"><button class="btn pri sm" data-a="${a}">${b}</button></div></section>`;
   if (u.allowed === false) return card('<b>Let the app update itself.</b> Turn this on once, and you’ll never have to install it again.', 'letupdate', 'Turn it on');
+  if (u.going) return '<section class="panel" role="status"><p><b>Getting the update ready.</b> Android will ask you in a moment. Tap Update there.</p></section>';
   if (u.ready && u.full) return card('<b>The new version doesn’t fit on your phone.</b> Delete some photos or videos, then try again.', 'updatenow', 'Try again');
-  if (u.ready && u.ask) return card('<b>A new version is ready.</b> Your names, tags and stories stay. The app closes while it goes in.', 'updatenow', 'Update');
+  if (u.ready && u.ask) return card('<b>A new version is ready.</b> Your names, tags and stories stay. The app closes while it goes in.' + (u.trouble ? ` <span style="color:var(--fg2)">Last time it didn’t go in. Android said: ${esc(u.trouble.slice(0, 160))}</span>` : ''), 'updatenow', 'Update');
   if (u.stuck && !u.ready && u.state !== 'get' && u.state !== 'look') { const [t, b, a] = updateSay(u); return card(`<b>There’s a new version.</b> ${t}`, a, b); }
   return '';
 }
 /** What the bottom of Home says about updates: [words, button, what it does]. */
 function updateSay(u = upd()) {
   const n = u.next ? `Version ${u.next}` : 'The new version', size = u.mb ? ` (${u.mb} MB)` : '';
+  if (u.going) return ['Getting the update ready. Android will ask you in a moment.'];
   if (u.ready) return [`${n} is ready. It goes in when you close the app.`, 'Update now', 'updatenow'];
   if (u.state === 'get') return [`Getting ${n.toLowerCase()}${u.pct ? `, ${u.pct}%` : ''}. You can close the app.`];
   if (u.state === 'look') return ['Checking for a new version'];
@@ -814,7 +816,7 @@ const ACT = {
     Phone.report(reportWords(), !!U.snap && r.pic); const d = r.day; U.rep = { kind: '', text: '', pic: true, from: '', day: d }; },
   odin: () => { Phone.cloudIn(); return false; }, odno: () => { M.noOD = true; save(); }, odboth: () => { M.both = !M.both; save(); }, odsync: () => { U.away = false; U.od = { syncing: true }; Phone.cloudSync(); },
   odout: () => { Phone.look('[]'); Phone.cloudOut(); U.od = null; U.odn = 0; U.scan = null; M.noOD = true; save(); load(); match(); toast('Disconnected. Nothing in your OneDrive was changed.'); },
-  letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { toast('Updating. The app closes by itself. Open it again in a minute.'); Phone.updateNow(); return false; }, updateget: () => { U.asked4 = true; Phone.getUpdate(false); return false; }, updateany: () => { Phone.getUpdate(true); return false; },
+  letupdate: () => { Phone.letUpdate(); return false; }, updatenow: () => { Phone.updateNow(); return false; }, updateget: () => { U.asked4 = true; Phone.getUpdate(false); return false; }, updateany: () => { Phone.getUpdate(true); return false; },
   allow: () => { Phone.askAccess(); return false; }, settings: () => { Phone.appSettings(); return false; },
   go: (d) => go(d.r), more: () => { U.more += PAGE; }, clear: () => { U.q = ''; U.more = PAGE; }, folder: (d) => { const p = BY.get(+d.id); U.q = p.folder; U.more = PAGE; },
   undo: async () => { const f = U.undo; if (f) await f(); },

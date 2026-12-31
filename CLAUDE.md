@@ -6,7 +6,7 @@ reaches him without anyone looking. Be careful, keep words plain, and explain wh
 ## Never
 - Change `applicationId` (`media.cj.photos`), the signing key (the secret `DAD_PHOTO_APP_KEY`) or the key alias. A phone refuses updates signed
   with another key, and he would lose his names, tags and stories by reinstalling.
-- Break or remove `Update.java`, its daily job, or the address in `BuildConfig.HOME`. It's the only way to reach his phone. If the
+- Break or remove `Update.java`, its daily job, or the address in `BuildConfig.HOME`. It's the only way to reach his phone. A tap on Update must open Android's own box (`byHand()`). If the
   repository moves, GitHub forwards the old address as long as nobody creates a new repository under the old name.
 - Delete photos without a tap on a button that says so, or into anything but Android's own trash and OneDrive's own recycle bin (a plain
   `DELETE`; never `permanentDelete`). Originals are never edited, and nothing is uploaded to OneDrive.
