@@ -19,7 +19,7 @@ let WHEN = {};                                        // dates read from the pho
 let RAW = [], ALL = [], BY = new Map(), A = {}, M = null;       // photos, by id, what the phone saw in them, what the person added
 const AUTO = {};                                      // faces we matched ourselves: "id:n" -> name
 const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0, both: true, noOD: false, saw: {}, notes: [] });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
-const U = { route: 'home', q: '', decade: '', more: PAGE, open: null, list: [], moving: false, naming: false, person: '', tab: 'all', sel: [], picking: false, pick: [], year: 1985, day: '', moment: null, look: null, keep: {}, scan: null, faces: null, film: null, vid: { kind: '', choice: '', off: {}, title: '', ids: null }, play: null, erase: null, note: null, undo: null, busy: false, otag: '', tagging: false, big: 'alike', bsel: {}, rm: {}, say: {}, at: 0, stop: false, pace: null, away: false, od: null };
+const U = { route: 'home', q: '', decade: '', more: PAGE, open: null, list: [], moving: false, naming: false, person: '', tab: 'all', sel: [], picking: false, pick: [], year: 1985, day: '', moment: null, look: null, keep: {}, scan: null, faces: null, film: null, vid: { kind: '', choice: '', off: {}, title: '', ids: null }, play: null, erase: null, note: null, undo: null, busy: false, otag: '', tagging: false, big: 'alike', bsel: {}, rm: {}, yes: {}, say: {}, at: 0, stop: false, pace: null, away: false, od: null };
 let looked = 0, saves = 0;
 const save = () => { saves++; if (!Phone.mineSave(JSON.stringify(M))) toast('Your phone is full, so that wasn’t saved.'); };
 
@@ -207,6 +207,8 @@ const keepOf = (m) => { const left = m.filter((p) => U.rm[p.id] === undefined); 
 // When he removes a photo the app would keep, or keeps another one, that's noted once he has cleaned up, with his reason if he gave one.
 // The notes hold scores and his words, never which photo it was. learned() is worked out from them, so an undo or "Forget" undoes it too.
 const WHY = [['other', 'Another one is better'], ['same', 'Same as another photo'], ['blur', 'Blurry'], ['light', 'Too dark or bright'], ['frame', 'Badly framed'], ['face', 'Someone looks bad'], ['dull', 'Don’t need it'], ['slip', 'Taken by accident'], ['else', 'Something else']];
+// The same reasons the other way round, for when he keeps one the app would delete. The codes match, so both teach it the same thing.
+const WHYYES = [['other', 'I like it more'], ['blur', 'Sharper'], ['light', 'Better light'], ['frame', 'Better framed'], ['face', 'People look better'], ['else', 'Something else']];
 const HINT = { blur: 'Sharp', light: 'Light', frame: 'Picture', face: 'People' }; let lessons = null, lessonsOf = '';
 function learned() {
   const key = M ? M.notes.length + ':' + (M.notes.length ? M.notes[M.notes.length - 1].at : 0) : ''; if (lessons && key === lessonsOf) return lessons; lessonsOf = key;
@@ -215,7 +217,7 @@ function learned() {
     // He preferred b to a: whatever b was better at counts a little more, and what a was better at a little less.
     if (n.a && n.b && (n.kind === 'swapped' || n.why === 'other')) Object.keys(w).forEach((k) => { if (n.a[k] !== undefined && n.b[k] !== undefined) w[k] *= Math.exp(0.25 * (n.b[k] - n.a[k]) / 100); });
     if (HINT[n.why]) w[HINT[n.why]] *= 1.05;
-    if (n.why === 'same' && n.alike >= 55 && n.alike < 80) off -= 1.5; if (n.kind === 'both') off += 1;        // put more together, or less
+    if (n.why === 'same' && n.alike >= 55 && n.alike < 80) off -= 1.5; if (n.kind === 'both' && !(n.spots >= ENOUGH)) off += 1;        // put more together, or less
   });
   Object.keys(w).forEach((k) => { w[k] = Math.max(0.5, Math.min(2, w[k])); }); return lessons = { w, off: Math.max(-9, Math.min(9, off)) };
 }
@@ -223,14 +225,15 @@ const partsOf = (p, m) => { const o = score(p, m).o; return Object.fromEntries(O
 function noteChoices(ms, kept) {
   const at = Date.now(), out = [], all = ms.flat();
   ms.forEach((m) => {
-    const b = best(m), k = m.filter((p) => kept.includes(p.id)), add = (kind, p, to) => {
+    const b = best(m), k = m.filter((p) => kept.includes(p.id)), add = (kind, p, to, why = U.rm[p.id], say = U.say[p.id]) => {
       const near = all.filter((q) => q.id !== p.id && kept.includes(q.id) && Math.abs(q.t - p.t) <= 300000).map((q) => SAME[pairOf(p, q)]).filter(Boolean).sort((x, y) => y[1] - x[1])[0];
-      out.push({ at, kind, of: m.length, kept: k.length, a: partsOf(p, m), ...(to ? { b: partsOf(to, m) } : {}), ...(near ? { spots: near[0], alike: near[1] } : {}), ...(U.rm[p.id] ? { why: U.rm[p.id] } : {}), ...(U.say[p.id] ? { say: U.say[p.id].slice(0, 200) } : {}) });
+      out.push({ at, kind, of: m.length, kept: k.length, a: partsOf(p, m), ...(to ? { b: partsOf(to, m) } : {}), ...(near ? { spots: near[0], alike: near[1] } : {}), ...(why ? { why } : {}), ...(why === 'else' && say ? { say: say.slice(0, 200) } : {}) });
     };
     const rm = m.filter((p) => U.rm[p.id] !== undefined && !kept.includes(p.id)); rm.forEach((p) => add('removed', p, k.find((q) => q.id !== p.id)));
-    if (m.length > 1 && k.length && !kept.includes(b.id) && !rm.includes(b)) add('swapped', b, k[0]);
-    if (k.length > 1 && k.length === m.length) { const n = SAME[pairOf(m[0], m[1])]; if (n && n[0] < ENOUGH) add('both', m[1]); }
-    m.forEach((p) => { delete U.rm[p.id]; delete U.say[p.id]; });
+    const yes = k.filter((p) => p.id !== b.id && U.yes[p.id] !== undefined).sort((x, y) => !!U.yes[y.id] - !!U.yes[x.id])[0];      // the one he picked himself, with a reason if any has one
+    if (m.length > 1 && k.length && !kept.includes(b.id) && !rm.includes(b)) { const to = yes || k[0]; add('swapped', b, to, U.yes[to.id], U.say[to.id]); }
+    else if (yes && kept.includes(b.id)) add('both', yes, b, U.yes[yes.id], U.say[yes.id]);
+    m.forEach((p) => { delete U.rm[p.id]; delete U.yes[p.id]; delete U.say[p.id]; });
   });
   M.notes = M.notes.concat(out).slice(-400); return at;
 }
@@ -240,9 +243,10 @@ async function sendNotes() {
   if (!desk().on || U.noting) return; const l = M.notes.filter((n) => !n.sent && Date.now() - n.at > 60000).slice(0, 40); if (!l.length) return;
   U.noting = true; let version = ''; try { version = JSON.parse(Phone.update()).version; } catch (e) { } const r = await ask((t) => Phone.deskAsk('notes', JSON.stringify({ version, notes: l }), t)); U.noting = false; if (r.ok) { l.forEach((n) => { n.sent = 1; }); save(); }
 }
-function whyBox(p, m) {
-  const w = U.rm[p.id]; if (w === undefined) return '';
-  return `<div class="field"><b>Why? <span style="font-weight:400;color:var(--fg2)">You can skip this. It helps me choose better.</span></b><div class="row">${WHY.filter((x) => x[0] !== 'other' || m.length > 1).filter((x) => x[0] !== 'face' || facesOf(p).length).map((x) => `<button class="pill" data-a="why" data-id="${p.id}" data-d="${x[0]}" aria-pressed="${w === x[0]}">${x[1]}</button>`).join('')}</div>${w === 'else' ? `<label class="sr" for="wsay">In your words</label><input id="wsay" data-id="${p.id}" autocomplete="off" maxlength="200" placeholder="In your words" value="${esc(U.say[p.id] || '')}">` : ''}</div>`;
+function whyBox(p, m, on) {
+  const w = (on ? U.yes : U.rm)[p.id]; if (w === undefined || (on && (m.length < 2 || p.id === best(m).id))) return '';
+  const l = on ? WHYYES : WHY.filter((x) => x[0] !== 'other' || m.length > 1);
+  return `<div class="field"><b>${on ? 'Why this one?' : 'Why?'} <span style="font-weight:400;color:var(--fg2)">You can skip this. It helps me choose better.</span></b><div class="row">${l.filter((x) => x[0] !== 'face' || facesOf(p).length).map((x) => `<button class="pill" data-a="why" data-id="${p.id}" data-d="${x[0]}" data-on="${on ? 1 : ''}" aria-pressed="${w === x[0]}">${x[1]}</button>`).join('')}</div>${w === 'else' ? `<label class="sr" for="wsay">In your words</label><input id="wsay" data-id="${p.id}" autocomplete="off" maxlength="200" placeholder="In your words" value="${esc(U.say[p.id] || '')}">` : ''}</div>`;
 }
 function learnedLine() {
   const n = M.notes.length; if (!n) return ''; const w = learned().w, up = Object.keys(w).filter((k) => w[k] > 1.12).sort((a, b) => w[b] - w[a])[0], off = learned().off, say = { Sharp: 'Sharp photos', Light: 'Good light', Picture: 'Well-framed photos', People: 'How people look' };
@@ -562,7 +566,7 @@ function full() {
   return `<div class="full" role="dialog" aria-modal="true" aria-label="Photo, ${esc(line(p))}"><div class="fbar"><button class="btn sm" data-a="fshut">${I.back}Back</button><span>${(F.i + 1).toLocaleString()} of ${F.ids.length.toLocaleString()}</span></div>
 <div class="fmid"><div class="fpic" id="fpic"><img id="fim" src="/p/${p.id}" alt="" draggable="false"></div>${F.i ? `<button class="fgo" data-a="fgo" data-d="-1" aria-label="Photo before">${I.back}</button>` : ''}${F.i < F.ids.length - 1 ? `<button class="fgo r" data-a="fgo" data-d="1" aria-label="Next photo">${I.back}</button>` : ''}</div>
 <div class="fbot"><p>${esc(said)}</p>${many ? `<div class="strip" id="strip" role="group" aria-label="The ${m.length} like it">${m.map((x) => `<button data-a="fat" data-id="${x.id}"${x.id === p.id ? ' aria-current="true"' : ''} aria-label="${kept.includes(x.id) ? 'Stays' : 'Will be deleted'}, ${m.indexOf(x) + 1} of ${m.length}"><img src="/t/${x.id}" alt="">${mark(kept.includes(x.id))}</button>`).join('')}</div>` : ''}
-<div class="pick"><button class="btn${on ? '' : ' del'}" data-a="fno" aria-pressed="${!on}">${I.bin}${on ? 'Delete' : 'Deleting'}</button><button class="btn${on ? ' pri' : ''}" data-a="fyes" aria-pressed="${on}">${I.check}${on ? 'Keeping' : 'Keep'}</button></div>${on && kept.length > 1 ? `<button class="btn sm" data-a="fonly">Keep only this one of the ${m.length}</button>` : ''}${on ? '' : whyBox(p, m)}</div></div>`;
+<div class="pick"><button class="btn${on ? '' : ' del'}" data-a="fno" aria-pressed="${!on}">${I.bin}${on ? 'Delete' : 'Deleting'}</button><button class="btn${on ? ' pri' : ''}" data-a="fyes" aria-pressed="${on}">${I.check}${on ? 'Keeping' : 'Keep'}</button></div>${on && kept.length > 1 ? `<button class="btn sm" data-a="fonly">Keep only this one of the ${m.length}</button>` : ''}${whyBox(p, m, on)}</div></div>`;
 }
 function zoomer() {
   const box = $('fpic'), im = $('fim'); if (!box) return; let s = 1, x = 0, y = 0, sharp = false, tap = 0, start = null; const at = new Map();
@@ -754,7 +758,7 @@ const VIEWS = { report, big, home, timeline, people, organize, clean, video };
 function draw(keep) {
   const m = $('main'), at = m.scrollTop, side = [...m.querySelectorAll('.pills')].map((x) => x.scrollLeft); m.innerHTML = VIEWS[U.route]();
   if (U.erase) { if (!$('ec')) $('sheet').innerHTML = eraser(); } else $('sheet').innerHTML = sheet();
-  $('player').innerHTML = player(); if (U.full) { zoomer(); const c = document.querySelector('.strip [aria-current]'); if (c) c.parentNode.scrollLeft = c.offsetLeft - c.parentNode.clientWidth / 2 + 34; }
+  $('player').innerHTML = player(); if (U.full) { zoomer(); const c = document.querySelector('.strip [aria-current]'); if (c) c.parentNode.scrollLeft = c.offsetLeft - c.parentNode.clientWidth / 2 + 34; const w = document.querySelector('.fbot .pill[aria-pressed=true]'); if (w) w.parentNode.scrollLeft = w.offsetLeft - w.parentNode.offsetLeft - 40; }
   document.querySelectorAll('.nav [data-r]').forEach((b) => b.setAttribute('aria-current', b.dataset.r === U.route ? 'page' : 'false'));
   if (keep) { m.scrollTop = at; m.querySelectorAll('.pills').forEach((x, i) => { x.scrollLeft = side[i] || 0; }); } else { m.scrollTop = 0; m.querySelectorAll('.pills').forEach((x) => { const c = x.querySelector('[aria-pressed=true]'); if (c) x.scrollLeft = Math.max(0, c.offsetLeft - x.offsetLeft - 60); }); }
 }
@@ -791,9 +795,9 @@ const ACT = {
   fopen: (d) => { const day = U.route === 'clean', o = day ? U.cshown : U.shown, ms = day ? o.ms : U.big === 'alike' ? o.page : o.page.map((p) => [p]), id = +d.p; const ids = day ? o.out.concat(o.keep) : o.out.map((p) => p.id).concat(o.all.filter((p) => !o.out.includes(p)).map((p) => p.id)); if (!ids.includes(id)) return false; U.full = { ids, ms, i: ids.indexOf(id) }; U.note = null; },
   fgo: (d) => { const F = U.full, i = F.i + +d.d; if (i < 0 || i >= F.ids.length) return false; F.i = i; }, fshut: () => { U.full = null; }, fat: (d) => { const i = U.full.ids.indexOf(+d.id); if (i < 0) return false; U.full.i = i; },
   // Blurry ones and screenshots are a run-through: a tap decides and goes on to the next. Look-alikes stay put, to choose between.
-  fno: () => { const [id, m] = here(), k = m[0].id, had = U.keep[k]; if (each(id, true)) return; if (!keepOf(m).includes(id)) return false; U.rm[id] = ''; if (had) U.keep[k] = keepOf(m); },
-  fyes: () => { const [id, m] = here(), k = keepOf(m); if (each(id, false)) return; delete U.rm[id]; U.keep[m[0].id] = [...new Set(k.concat(id))]; },
-  fonly: () => { const [id, m] = here(); delete U.rm[id]; U.keep[m[0].id] = [id]; },
+  fno: () => { const [id, m] = here(), k = m[0].id, had = U.keep[k]; if (each(id, true)) return; if (!keepOf(m).includes(id)) return false; U.rm[id] = ''; delete U.yes[id]; delete U.say[id]; if (had) U.keep[k] = keepOf(m); },
+  fyes: () => { const [id, m] = here(), k = keepOf(m); if (each(id, false)) return; delete U.rm[id]; if (!k.includes(id)) { delete U.say[id]; U.yes[id] = ''; } U.keep[m[0].id] = [...new Set(k.concat(id))]; },
+  fonly: () => { const [id, m] = here(); delete U.rm[id]; m.forEach((p) => { if (p.id !== id) delete U.yes[p.id]; }); U.keep[m[0].id] = [id]; },
   ver: () => { U.vers = (U.vers || 0) + 1; if (U.vers < 5 || M.odtry) return false; M.odtry = true; M.noOD = false; save(); toast('OneDrive is ready to try. It’s at the top of Home.'); },
   report: () => { const r = R(); r.from = U.open !== null ? 'photo' : U.route; r.pic = !desk().on; if (U.route !== 'report') r.day = [U.route, U.day, U.moment, U.big, U.tab]; Phone.snap(); deskNews(); return false; },
   rkind: (d) => { R().text = $('rtext').value; R().kind = d.d; }, rpic: () => { R().text = $('rtext').value; R().pic = !R().pic; },
@@ -834,14 +838,14 @@ const ACT = {
   scanall: () => { U.stop = false; const n = lookAt(RAW); if (n) U.scan = { done: 0, total: n }; else embed(); }, stopscan: () => { U.stop = true; Phone.look('[]'); U.scan = null; afterLook(); },
   tagq: (d) => { U.q = d.d; U.more = PAGE; }, otagf: (d) => { U.otag = d.d; U.sel = []; U.more = PAGE; }, otagp: () => { U.tagging = !U.tagging; U.picking = false; }, otagset: (d) => { const ids = U.sel.slice(), on = !ids.every((i) => tagsOf(BY.get(i)).includes(d.d)); setTag(ids, d.d, on); }, tagx: (d) => { typedStory(); setTag([U.open], d.d, false); },
   btab: (d) => { U.big = d.d; U.note = null; U.undo = null; }, bpage: (d) => { (U.shown || bigPage()).page.forEach((p) => { U.bsel[p.id] = d.d === '1'; }); },
-  why: (d) => { const i = +d.id; U.rm[i] = U.rm[i] === d.d ? '' : d.d; }, forget: () => { M.notes = []; save(); toast('Forgotten. I’m back to how I started.'); },
+  why: (d) => { const i = +d.id, o = d.on ? U.yes : U.rm; o[i] = o[i] === d.d ? '' : d.d; }, forget: () => { M.notes = []; save(); toast('Forgotten. I’m back to how I started.'); },
   bdone: async () => { const { all, out } = U.shown || bigPage(), ids = out.map((p) => p.id), size = out.reduce((t, p) => t + p.size, 0), kept = all.filter((p) => !ids.includes(p.id)).map((p) => p.id); if (ids.length && !(await clear(ids, 'Deleted ' + count(ids.length, 'photo') + '. You can put them back for 30 days.'))) return; const at = U.big === 'alike' && U.shown && U.shown.k === 'alike' ? noteChoices(U.shown.page, kept) : 0; kept.forEach((i) => { M.big[i] = 1; }); M.cleared += ids.length; M.freed += size; save(); const back = U.undo; if (ids.length) U.undo = async () => { if (await back()) { forget(at); kept.forEach((i) => { delete M.big[i]; }); M.cleared -= ids.length; M.freed -= size; save(); } }; },
   name: (d) => nameFace(d.n), skip: () => { const g = QUEUE[0]; if (g) { M.skip[g.f[0][0]] = 1; save(); match(); } }, nobody: () => { const g = QUEUE[0]; if (g) { g.f.forEach((x) => { M.face[x[0]] = '-'; }); save(); match(); } },
   otab: (d) => { U.tab = d.d; U.sel = []; U.picking = false; U.more = PAGE; U.note = null; U.undo = null; }, osel: (d) => { const i = +d.id; U.sel = U.sel.includes(i) ? U.sel.filter((x) => x !== i) : U.sel.concat(i); U.note = null; }, selall: () => { U.sel = copies().extra.map((p) => p.id); }, oclear: () => { U.sel = []; U.picking = false; }, opick: () => { U.picking = !U.picking; U.tagging = false; }, osend: () => { if (U.sel.some((i) => i < 0)) { toast('Send works for photos on this phone. For the others, use the OneDrive app.'); return false; } Phone.share(JSON.stringify(U.sel), false); return false; },
   omove: async (d) => { if (await moveTo(U.sel, d.d)) { U.sel = []; U.picking = false; } }, odel: async () => { if (await clear(U.sel)) { U.sel = []; U.picking = false; } }, oback: async () => { const n = U.sel.length; if (await trash(U.sel, false)) { undoable('Put back ' + count(n, 'photo') + '.', null); U.sel = []; } else toast('Those couldn’t be put back.'); },
   clean: (d) => { go('clean'); U.day = d.d; }, cday: (d) => { U.day = d.d; U.moment = null; U.note = null; U.undo = null; U.more = PAGE; }, 
 
-  care: (d) => { M.care[d.d] = !M.care[d.d]; save(); }, cagain: () => { delete M.clean[U.day]; U.keep = {}; U.rm = {}; save(); },
+  care: (d) => { M.care[d.d] = !M.care[d.d]; save(); }, cagain: () => { delete M.clean[U.day]; U.keep = {}; U.rm = {}; U.yes = {}; save(); },
   cdone: async () => { const { day, keep, out, ms } = U.cshown; if (out.length && !(await clear(out, 'Deleted ' + count(out.length, 'photo') + '. You can put them back for 30 days.'))) return; M.clean[day] = true; const at = noteChoices(ms, keep); save(); const back = U.undo; if (out.length) U.undo = async () => { if (await back()) { delete M.clean[day]; forget(at); save(); } }; U.moment = null; },
   onedrive: () => { Phone.share(JSON.stringify(dayShots(U.day).map((p) => p.id)), true); return false; },
   vkind: (d) => { U.vid = { kind: d.d, choice: '', off: {}, title: '', ids: null }; }, vchoice: (d) => { U.vid = { kind: U.vid.kind, choice: d.d, off: {}, title: '', ids: null }; }, vsel: (d) => { U.vid.off[d.id] = !U.vid.off[d.id]; }, song: () => { Phone.pickSong(); return false; }, nosong: () => { M.song = null; save(); Phone.play(''); },
