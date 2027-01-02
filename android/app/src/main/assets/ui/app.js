@@ -18,7 +18,7 @@ let WHEN = {};                                        // dates read from the pho
 // RAW is every photo on the phone; ALL is what may be shown (RAW without hidden people and photos). Screens use ALL.
 let RAW = [], ALL = [], BY = new Map(), A = {}, M = null;       // photos, by id, what the phone saw in them, what the person added
 const AUTO = {};                                      // faces we matched ourselves: "id:n" -> name
-const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0, both: true, noOD: false, saw: {}, notes: [] });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
+const fresh = () => ({ v: 1, year: {}, story: {}, who: {}, not: {}, face: {}, names: [], gone: {}, films: [], clean: {}, care: { eyes: true, look: true, smile: true, behind: true }, song: null, skip: {}, hide: {}, hid: {}, ok: {}, tag: {}, untag: {}, tags: [], big: {}, freed: 0, cleared: 0, both: true, noOD: false, saw: {}, notes: [], picks: {}, told: [] });   // hide: people never shown ('~1' = no name given); hid: photos never shown; ok: shown anyway
 const U = { route: 'home', q: '', decade: '', more: PAGE, open: null, list: [], moving: false, naming: false, person: '', tab: 'all', sel: [], picking: false, pick: [], year: 1985, day: '', moment: null, look: null, keep: {}, scan: null, faces: null, film: null, vid: { kind: '', choice: '', off: {}, title: '', ids: null }, play: null, erase: null, note: null, undo: null, busy: false, otag: '', tagging: false, big: 'alike', bsel: {}, rm: {}, yes: {}, say: {}, at: 0, stop: false, pace: null, away: false, od: null };
 let looked = 0, saves = 0;
 const save = () => { saves++; if (!Phone.mineSave(JSON.stringify(M))) toast('Your phone is full, so that wasn’t saved.'); };
@@ -222,7 +222,8 @@ function learned() {
   Object.keys(w).forEach((k) => { w[k] = Math.max(0.5, Math.min(2, w[k])); }); return lessons = { w, off: Math.max(-9, Math.min(9, off)) };
 }
 const partsOf = (p, m) => { const o = score(p, m).o; return Object.fromEntries(Object.keys(o).map((k) => [k, Math.round(o[k] * 100)])); };
-function noteChoices(ms, kept) {
+// What his choices on these photos say, as notes. Only looks: nothing is changed.
+function choicesOf(ms, kept) {
   const at = Date.now(), out = [], all = ms.flat();
   ms.forEach((m) => {
     const b = best(m), k = m.filter((p) => kept.includes(p.id)), add = (kind, p, to, why = U.rm[p.id], say = U.say[p.id]) => {
@@ -233,15 +234,42 @@ function noteChoices(ms, kept) {
     const yes = k.filter((p) => p.id !== b.id && U.yes[p.id] !== undefined).sort((x, y) => !!U.yes[y.id] - !!U.yes[x.id])[0];      // the one he picked himself, with a reason if any has one
     if (m.length > 1 && k.length && !kept.includes(b.id) && !rm.includes(b)) { const to = yes || k[0]; add('swapped', b, to, U.yes[to.id], U.say[to.id]); }
     else if (yes && kept.includes(b.id)) add('both', yes, b, U.yes[yes.id], U.say[yes.id]);
-    m.forEach((p) => { delete U.rm[p.id]; delete U.yes[p.id]; delete U.say[p.id]; });
   });
-  M.notes = M.notes.concat(out).slice(-400); return at;
+  return out;
+}
+// He finished: noted for good, and the choices on these photos are done with.
+function noteChoices(ms, kept) {
+  const out = choicesOf(ms, kept), at = out.length ? out[0].at : Date.now();
+  out.forEach((n) => { n.at = at; if (M.told.includes(sign(n))) n.sent = 1; }); M.notes = M.notes.concat(out).slice(-400);
+  ms.forEach((m) => { delete U.keep[m[0].id]; m.forEach((p) => { delete U.rm[p.id]; delete U.yes[p.id]; delete U.say[p.id]; }); });
+  keepPicks(); setTimeout(() => sendNotes(), 65000); return at;
+}
+// His choices so far are kept as he makes them, so closing the app or an update loses nothing (Jan 1 2027: Dad had been giving feedback, and
+// none of it was left, because it was only noted once he tapped Delete). They're told after a pause too, finished or not.
+const sign = (n) => JSON.stringify([n.kind, n.of, n.kept, n.a, n.b, n.why, n.say]);
+let picksWas = '', soonTell = null;
+function keepPicks() {
+  if (!M) return; const now = JSON.stringify({ keep: U.keep, rm: U.rm, yes: U.yes, say: U.say }); if (now === picksWas) return;
+  picksWas = now; M.picks = JSON.parse(now); save(); clearTimeout(soonTell); soonTell = setTimeout(() => sendNotes(), 40000);
+}
+function oldPicks() {
+  const k = M.picks || {}, here = (o) => Object.fromEntries(Object.entries(o || {}).filter(([i]) => BY.has(+i)));
+  U.keep = Object.fromEntries(Object.entries(k.keep || {}).map(([i, l]) => [i, (l || []).filter((x) => BY.has(x))]).filter(([i, l]) => BY.has(+i) && l.length)); U.rm = here(k.rm); U.yes = here(k.yes); U.say = here(k.say);
+  picksWas = JSON.stringify({ keep: U.keep, rm: U.rm, yes: U.yes, say: U.say });
+}
+// The ones on the page he's on that he hasn't finished, and that haven't been told yet.
+function unfinished() {
+  const day = U.route === 'clean' && U.cshown && !M.clean[U.cshown.day], big = U.route === 'big' && U.big === 'alike' && U.shown && U.shown.k === 'alike'; if (!day && !big) return [];
+  const ms = day ? U.cshown.ms : U.shown.page; return choicesOf(ms, ms.flatMap((m) => keepOf(m))).filter((n) => !M.told.includes(sign(n)));
 }
 const forget = (at) => { M.notes = M.notes.filter((n) => n.at !== at); };
 // What it learned also helps Claude make the app better for him, so it goes where his reports go, once that's connected.
-async function sendNotes() {
-  if (!desk().on || U.noting) return; const l = M.notes.filter((n) => !n.sent && Date.now() - n.at > 60000).slice(0, 40); if (!l.length) return;
-  U.noting = true; let version = ''; try { version = JSON.parse(Phone.update()).version; } catch (e) { } const r = await ask((t) => Phone.deskAsk('notes', JSON.stringify({ version, notes: l }), t)); U.noting = false; if (r.ok) { l.forEach((n) => { n.sent = 1; }); save(); }
+async function sendNotes(leaving) {
+  if (!M || !desk().on || U.noting) return; const done = M.notes.filter((n) => !n.sent && Date.now() - n.at > 60000).slice(0, 40), open = U.full && !leaving ? [] : unfinished().slice(0, 20), l = done.concat(open);
+  if (U.full && Object.keys(U.rm).length + Object.keys(U.yes).length) { clearTimeout(soonTell); soonTell = setTimeout(() => sendNotes(), 20000); }      // still choosing
+  if (!l.length) return; U.noting = true; let version = ''; try { version = JSON.parse(Phone.update()).version; } catch (e) { }
+  const r = await ask((t) => Phone.deskAsk('notes', JSON.stringify({ version, notes: l }), t)); U.noting = false; if (!r.ok) return;
+  done.forEach((n) => { n.sent = 1; }); M.told = M.told.concat(open.map(sign)).slice(-200); save();
 }
 function whyBox(p, m, on) {
   const w = (on ? U.yes : U.rm)[p.id]; if (w === undefined || (on && (m.length < 2 || p.id === best(m).id))) return '';
@@ -859,11 +887,11 @@ const ACT = {
 const TOP = new Set(['go', 'dec', 'person', 'vidfor', 'clean', 'cday', 'cdone', 'bdone', 'btab', 'tagq', 'otagf', 'otab', 'folder', 'clear', 'step', 'open', 'rback']);
 async function act(a, d) {
   const typed = $('story') && !['story', 'shut', 'step', 'del'].includes(a) ? $('story').value : null, r = await ACT[a](d); if (r === false) return;
-  draw(!TOP.has(a)); if (typed !== null && $('story')) $('story').value = typed;
+  keepPicks(); draw(!TOP.has(a)); if (typed !== null && $('story')) $('story').value = typed;
   if (['play', 'ptog', 'pstep', 'pshut'].includes(a)) tick();
 }
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-a]'); if (el && !el.disabled && ACT[el.dataset.a]) act(el.dataset.a, el.dataset); });
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { U.q = e.target.value; U.more = PAGE; clearTimeout(U.typing); U.typing = setTimeout(() => { $('res').innerHTML = homeBody(); }, 180); } if (e.target.id === 'vt') U.vid.title = e.target.value; if (e.target.id === 'rtext') R().text = e.target.value; if (e.target.id === 'wsay') U.say[+e.target.dataset.id] = e.target.value; });
+document.addEventListener('input', (e) => { if (e.target.id === 'wsay') { clearTimeout(U.typing); U.typing = setTimeout(keepPicks, 500); } if (e.target.id === 'q') { U.q = e.target.value; U.more = PAGE; clearTimeout(U.typing); U.typing = setTimeout(() => { $('res').innerHTML = homeBody(); }, 180); } if (e.target.id === 'vt') U.vid.title = e.target.value; if (e.target.id === 'rtext') R().text = e.target.value; if (e.target.id === 'wsay') U.say[+e.target.dataset.id] = e.target.value; });
 document.addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target.dataset.f, i = e.target.querySelector('input'), v = i.value; if (!v.trim()) return; i.blur();
   if (f === 'deskanswer') { const id = e.target.dataset.id, r = await ask((t) => Phone.deskAsk(id, JSON.stringify({ text: v.trim() }), t)); toast(r.ok ? 'Thanks, that helps.' : r.sorry || 'No connection. Try again in a moment.'); if (r.ok) { M.saw[id] = 'asking'; save(); U.saidWas = ''; await deskNews(); draw(true); } return; }
@@ -881,11 +909,12 @@ function start() {
   if (!M) { M = fresh(); try { const s = Phone.mineRead(); if (s) M = Object.assign(fresh(), JSON.parse(s)); } catch (e) { toast('Your names and stories couldn’t be read.'); } }
   const a = Phone.access();
   if (a === 'none') { $('main').innerHTML = `<div class="setup"><h1>Your photos, made easy</h1><p>Clean up the day’s photos, tell their stories, find anyone, and play them with your music.</p><p>Your photos stay yours. The app goes online to update itself, and to your own OneDrive if you connect it. Nothing goes anywhere else unless you send it.</p><button class="btn pri" data-a="allow">Let it see my photos</button><button class="link" data-a="settings">I said no before. Open settings</button></div>`; $('main').dataset.on = ''; document.querySelector('.nav').style.display = 'none'; return; }
-  document.querySelector('.nav').style.display = ''; $('main').dataset.on = '1'; try { A = JSON.parse(Phone.looks()); { const s = JSON.parse(Phone.same()); SAME = s.p || {}; RATED = s.q || {}; } WHEN = JSON.parse(Phone.dates()); } catch (e) { A = A || {}; } load(); match(); draw();
+  document.querySelector('.nav').style.display = ''; $('main').dataset.on = '1'; try { A = JSON.parse(Phone.looks()); { const s = JSON.parse(Phone.same()); SAME = s.p || {}; RATED = s.q || {}; } WHEN = JSON.parse(Phone.dates()); } catch (e) { A = A || {}; } load(); if (!picksWas) oldPicks(); match(); draw();
   if (a === 'some') toast('You shared only some photos. Allow all in Settings to see the rest.');
   if (cloud().on) Phone.cloudSync(); deskNews(); sendNotes(); if (desk().offer) { R().day = ['home']; go('report'); draw(); }
   const k = daysWithPhotos().find((d) => !M.clean[d]); if (!(k && lookAt(dayShots(k), k))) afterLook();      // get today's ready
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keepPicks(); sendNotes(true); } });      // he's leaving: what he chose goes now
 window.idle = () => U.route === 'home' && U.open === null && !U.full && !U.erase && !U.play && !U.q;      // nothing half done that loading again would lose
 start();
 if (Phone.started) Phone.started();       // tells the app these screens work. Until then they're on trial: see Screens.java

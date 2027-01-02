@@ -51,7 +51,8 @@ wants something on that list, explain why not, and suggest he talks to Jason.
   tick stays, and a tap opens the photo full screen (`full()`) with Delete and Keep, and the ones like it in a strip. One page (`walls()`): what goes
   first, what stays below, one button that says how many (`goBar()`). Every photo that goes must be on the page. The word is Delete, never Clear.
   No second way to choose, no extra screens.
-- What he changes there is noted once he has cleaned up, with his reason if he gave one (`noteChoices()`). He's asked why both when he deletes one the app would keep and when he keeps one it would delete. `learned()` works out small,
+- What he changes there is kept as he makes it (`keepPicks()`, `M.picks`) and told after a pause, finished or not (`unfinished()`): on Jan 1 2027 a day of his
+  feedback was lost because it waited for the Delete button. Once he has cleaned up it's noted for good, with his reason if he gave one (`noteChoices()`). He's asked why both when he deletes one the app would keep and when he keeps one it would delete. `learned()` works out small,
   capped nudges to the weights and to how alike is alike. Notes hold scores and his words, never which photo. They go to C&J Media too:
   read them with its connector's `photo_choices` before changing `score()` or `like()`, and look for ten or more that agree.
 - Report a problem (`Desk.java`): once Jason's one-time link has been opened on the phone, the words go to his C&J Media, whose fixer
